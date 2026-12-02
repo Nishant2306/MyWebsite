@@ -28,6 +28,23 @@ export const RocketIcon = ({ size = 28, style = {} }) => (
   </span>
 );
 
+export const WrenchIcon = ({ size = 28, style = {} }) => (
+  <span style={{ ...iconBase, ...style }}>
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <path d="M14.5 4.5C16.5 3.5 19 4 20 5.5L17 8.5L17.5 10.5L19.5 11C21 10 21 7.5 20 5.5" stroke="url(#wrenchGrad)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" fill="none"/>
+      <path d="M14.5 4.5C13 5.5 12.5 7.5 13.5 9.5L4.5 18.5C3.8 19.2 3.8 20.2 4.5 20.9C5.2 21.6 6.2 21.6 6.9 20.9L15.9 11.9C17.9 12.9 19.9 12.4 20.9 10.9" stroke="url(#wrenchGrad)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" fill="none"/>
+      <circle cx="5.7" cy="19.7" r="0.8" fill="#00ffc8" opacity="0.8"/>
+      <path d="M3 6L5 8M5 4L7 6" stroke="#7850ff" strokeWidth="1.2" strokeLinecap="round" opacity="0.7"/>
+      <defs>
+        <linearGradient id="wrenchGrad" x1="4" y1="4" x2="21" y2="21" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#00ffc8"/>
+          <stop offset="1" stopColor="#7850ff"/>
+        </linearGradient>
+      </defs>
+    </svg>
+  </span>
+);
+
 export const ClockIcon = ({ size = 28, style = {} }) => (
   <span style={{ ...iconBase, ...style }}>
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">

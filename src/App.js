@@ -34,10 +34,11 @@ import {
   SiStreamlit,
   SiScikitlearn,
   SiPrometheus,
-  SiDatabricks
+  SiDatabricks,
+  SiSqlalchemy
 } from "react-icons/si";
 import { FaBrain, FaUsersCog, FaVrCardboard, FaCubes } from "react-icons/fa";
-import { RocketIcon, ClockIcon, BrainIcon, BoxIcon, StarBadgeIcon, ChartIcon, GradCapIcon, HandSignIcon } from "./components/ThemedIcons";
+import { RocketIcon, ClockIcon, BrainIcon, BoxIcon, StarBadgeIcon, ChartIcon, GradCapIcon, HandSignIcon, WrenchIcon } from "./components/ThemedIcons";
 import resumePdf from "./assets/resume.pdf";
 // Imported so the bundler emits it as static/media/resume.<contenthash>.pdf.
 // The hash changes whenever the file does, so a new resume is never served
@@ -647,7 +648,8 @@ const SkillOrb = ({ name, color, isMobile }) => {
     if (key.includes("dart")) return SiDart;
     if (key.includes("flutter")) return SiFlutter;
     if (key.includes("angular")) return SiAngular;
-    if (key === "sql") return SiMysql;
+    if (key === "sql" || key === "mysql") return SiMysql;
+    if (key.includes("sqlalchemy")) return SiSqlalchemy;
     if (key.includes("scala")) return SiScala;
     if (key.includes("fastapi")) return SiFastapi;
     if (key.includes("flask")) return SiFlask;
@@ -1703,25 +1705,26 @@ const Terminal = ({ open, onClose, scrollTo, toggleTheme, toggleMotion }) => {
       "  clear         clear the terminal",
       "  exit          close the terminal",
     ],
-    whoami: () => ["Nishant Chaudhary - Forward Deployed AI Engineer Intern @ ORIX, MS CS @ Indiana University."],
+    whoami: () => ["Nishant Chaudhary - MS CS @ Indiana University, former Forward Deployed AI Engineer Intern @ ORIX."],
     about: () => [
       "I build systems that make people more capable.",
-      "Currently: forward deployed at ORIX - I sit with operations, lending, and",
-      "           loan portfolio teams, then ship the AI products they asked for:",
+      "Recently:  forward deployed at ORIX - I sat with operations, lending, and",
+      "           loan portfolio teams, then shipped the AI products they asked for:",
       "           document intelligence over an 85K+ doc knowledge base, a RAG",
       "           agent, and natural-language analytics over millions of rows.",
       "Previously: Software Engineer at Nomura, medical imaging + AR/VR at TCS.",
     ],
     projects: () => [
-      "Relay    - LLM cost gateway                nishant2306.github.io/relay",
-      "Argus    - LLM eval platform               nishant2306.github.io/argus",
-      "Cue      - AI workspace agent              github.com/Siriapps/Cue",
-      "DIVDASH  - D&I analytics dashboard         github.com/Nishant2306/DiveDash",
-      "DISHA    - student-mentor platform         github.com/satty26/disha",
-      "AID      - assistive interface for deaf    (private)",
+      "SelfHealAPI - SDK upgrade auto-repair        github.com/Nishant2306/SelfHealAPI",
+      "Relay       - LLM cost gateway                nishant2306.github.io/relay",
+      "Argus       - LLM eval platform               nishant2306.github.io/argus",
+      "Cue         - AI workspace agent              github.com/Siriapps/Cue",
+      "DIVDASH     - D&I analytics dashboard         github.com/Nishant2306/DiveDash",
+      "DISHA       - student-mentor platform         github.com/satty26/disha",
+      "AID         - assistive interface for deaf    (private)",
     ],
     experience: () => [
-      "2026-now   Forward Deployed AI Engineer Intern   ORIX (Remote)",
+      "2026       Forward Deployed AI Engineer Intern   ORIX (Remote)",
       "2024-2025  Software Engineer                     Nomura Holdings",
       "2024       Software Dev Intern                   Nomura Holdings",
       "2023       Software Dev Intern                   Tata Consultancy Services",
@@ -1732,7 +1735,7 @@ const Terminal = ({ open, onClose, scrollTo, toggleTheme, toggleMotion }) => {
       "cloud       Azure (AI Search, Document Intelligence, Logic Apps, Functions,",
       "            Databricks, Genie), GCP, Docker, Kubernetes, CI/CD",
       "ai/ml       RAG, vector search, LLM evaluation, HDBSCAN, PyTorch, CrewAI",
-      "infra       PostgreSQL, pgvector, Redis Stack, Neo4j, Prometheus, Grafana",
+      "infra       PostgreSQL, pgvector, MySQL, Redis Stack, Neo4j, Prometheus, Grafana",
     ],
     education: () => [
       "2025-2027  MS Computer Science   Indiana University (GPA 3.76/4.0)",
@@ -2044,6 +2047,8 @@ export default function Portfolio() {
         { name: "Scala", color: "#dc322f" },
         { name: "RESTful APIs", color: "#FFD700" },
         { name: "Flask", color: "#00d4ff" },
+        { name: "SQLAlchemy", color: "#D71F00" },
+        { name: "Alembic", color: "#7850ff" },
         { name: "HTML / CSS", color: "#e34c26" },
       ],
     },
@@ -2062,8 +2067,10 @@ export default function Portfolio() {
         { name: "Azure Data Factory", color: "#00bcf2" },
         { name: "Power BI", color: "#F2C811" },
         { name: "PostgreSQL / pgvector", color: "#4169E1" },
+        { name: "MySQL", color: "#4479A1" },
         { name: "Redis Stack / RedisVL", color: "#DC382D" },
         { name: "Docker", color: "#00d4ff" },
+        { name: "Docker Compose", color: "#00d4ff" },
         { name: "Kubernetes", color: "#326ce5" },
         { name: "PyTorch", color: "#ee4c2c" },
         { name: "TensorFlow", color: "#ff6f00" },
@@ -2090,6 +2097,8 @@ export default function Portfolio() {
         { name: "LLM Evaluation", color: "#FFD700" },
         { name: "Prompt Engineering", color: "#00ffc8" },
         { name: "RAG / Vector Search", color: "#7850ff" },
+        { name: "Semantic Caching", color: "#DC382D" },
+        { name: "Static Analysis", color: "#3178c6" },
         { name: "A/B Testing", color: "#00d4ff" },
         { name: "Observability (OpenTelemetry)", color: "#f5a623" },
         { name: "Agile / Scrum", color: "#00d4ff" },
@@ -2391,7 +2400,7 @@ export default function Portfolio() {
                 minHeight: isMobile ? "28px" : "32px",
               }}>
                 <TypeWriter texts={[
-                  "Forward Deployed AI Engineer Intern @ ORIX",
+                  "Former Forward Deployed AI Engineer Intern @ ORIX",
                   "Full-Stack Software Engineer",
                   "Cloud & AI Enthusiast",
                   "MS CS @ Indiana University",
@@ -2550,7 +2559,7 @@ export default function Portfolio() {
                   borderLeft: `2px solid ${t.accent}`,
                   paddingLeft: isMobile ? "16px" : "24px",
                 }}>
-                  I've always been drawn to problems where technology can remove friction and help people do their best work. That curiosity has shaped every stage of my journey, from building medical imaging and AR/VR tools for surgical planning at <span style={{ color: t.accent }}>Tata Consultancy Services</span>, to modernizing enterprise platforms at <span style={{ color: t.accent }}>Nomura</span>, and now working as a <span style={{ color: t.accent }}>Forward Deployed AI Engineer Intern at ORIX</span>. At ORIX, I partner directly with business teams to understand their workflows and turn their requirements into AI products through rapid prototypes, demos, feedback, iteration, and final delivery. My work spans document intelligence, Retrieval-Augmented Generation, natural-language analytics, and the cloud and data workflows that make those products dependable.
+                  I've always been drawn to problems where technology can remove friction and help people do their best work. That curiosity has shaped every stage of my journey, from building medical imaging and AR/VR tools for surgical planning at <span style={{ color: t.accent }}>Tata Consultancy Services</span>, to modernizing enterprise platforms at <span style={{ color: t.accent }}>Nomura</span>, and most recently as a <span style={{ color: t.accent }}>Forward Deployed AI Engineer Intern at ORIX</span>. At ORIX, I partnered directly with business teams to understand their workflows and turn their requirements into AI products through rapid prototypes, demos, feedback, iteration, and final delivery. My work spans document intelligence, Retrieval-Augmented Generation, natural-language analytics, and the cloud and data workflows that make those products dependable.
                 </p>
                 <p style={{
                   fontFamily: "'Space Grotesk', sans-serif",
@@ -2621,9 +2630,11 @@ export default function Portfolio() {
                   tech="Azure AI Search · Azure AI Document Intelligence · Azure Logic Apps · Azure Functions · Azure Databricks · Databricks Genie · Python · SQL · RAG · LLMs"
                   bullets={[
                     "Partnered directly with operations, lending, and loan portfolio teams to understand business workflows, gather requirements, define edge cases, and own each AI product from discovery and architecture through demos, testing, feedback, and final delivery.",
-                    "Architected and shipped an event-driven Azure document intelligence platform processing 300-400 documents daily into an 85,000+ document knowledge base using Logic Apps, Functions, AI Document Intelligence, Blob Storage, MarkItDown, semantic chunking, metadata enrichment, and Azure AI Search.",
-                    "Designed and iteratively refined a Retrieval-Augmented Generation agent with business users using hybrid vector and keyword retrieval, reranking, prompt orchestration, and source-grounded responses, replacing manual document search for operations teams.",
-                    "Built and delivered a natural-language analytics layer with Azure Databricks and Databricks Genie that translates plain-English questions into SQL over millions of loan portfolio rows, reducing query authoring time from 10 minutes to under 20 seconds and returning self-service answers and visualizations.",
+                    "Built and demoed Logic Apps and Document Intelligence agents directly with lending teams, saving 300+ analyst hours on 1,850+ loan notices and cutting T12 reconciliation of 30-50 page files from 14-20 minutes to under 2 minutes.",
+                    "Architected and shipped an event-driven Azure document intelligence platform processing 300-400 documents daily into an 85,000+ document knowledge base using Logic Apps, Functions, AI Document Intelligence, Blob Storage, MarkItDown, semantic chunking, metadata enrichment, and Azure AI Search, powering ingestion for 7 company-wide hybrid-search RAG chatbots.",
+                    "Designed and iteratively refined a Retrieval-Augmented Generation agent with business users using hybrid vector and keyword retrieval, reranking, prompt orchestration, and source-grounded responses, replacing manual document search for operations teams, and prototyped SharePoint permission-aware retrieval.",
+                    "Built and delivered a natural-language analytics layer with Azure Databricks and Databricks Genie agents that translates plain-English questions into SQL over millions (1M+) of loan portfolio rows, reducing query authoring time from 10 minutes to under 20 seconds and returning self-service answers and visualizations.",
+                    "Built a governance notebook that auto-fixed 13,476 naming violations across 66,843 objects.",
                     "Completed the supporting workflows required for reliable delivery, including scheduled Databricks refreshes, usage and billing datasets, Power BI-ready views, dashboards, governed access, SharePoint and Azure Data Factory pipelines, index maintenance, environment migrations, model upgrades, and production fixes.",
                   ]}
                 />
@@ -2915,28 +2926,39 @@ export default function Portfolio() {
             gap: "24px",
           }}>
             <FadeInSection delay={0.1}>
+              <ProjectCard title="SelfHealAPI - SDK Upgrade Auto-Repair"
+                date="November 2026" link="https://github.com/Nishant2306/SelfHealAPI"
+                tech="TypeScript · Node.js · TypeScript Compiler API · Gemini · Ollama" icon={(props) => <WrenchIcon {...props} />} gradient={t.accent2}
+                bullets={[
+                  "Auto-repairs code broken by SDK upgrades, flagging breaking changes across 48 major releases of popular SDKs (Stripe, OpenAI, Anthropic, Slack) by diffing the published type declarations of 8,486 exported APIs.",
+                  "Repaired 79% of 108 synthetic apps verified by hidden oracle tests, pairing deterministic rules (zero wrong fixes) with a Gemini step gated by typecheck, tests, and build, after detecting 50/50 planted changes and 965/965 affected call sites.",
+                ]}
+              />
+            </FadeInSection>
+            <FadeInSection delay={0.2}>
               <ProjectCard title="Relay - LLM Cost Gateway"
                 date="July 2026" link="https://github.com/Nishant2306/relay"
                 live="https://nishant2306.github.io/relay/"
                 tech="Python · FastAPI · Redis Stack · PostgreSQL · Prometheus · Docker" icon={(props) => <RocketIcon {...props} />} gradient={t.accent}
                 bullets={[
                   "OpenAI-compatible LLM gateway with local-embedding semantic caching (95% hit rate, 2.5% false hits on an 80-pair holdout) and complexity-based model routing, cutting simulated API spend 91% over 67k-request load tests.",
-                  "Lua token-bucket rate limiting, per-team budgets, and circuit-breaker failover that held zero dropped requests through provider-outage drills at 3.6 ms p50 overhead, tracked in Prometheus and Grafana.",
-                ]}
-              />
-            </FadeInSection>
-            <FadeInSection delay={0.2}>
-              <ProjectCard title="Argus - LLM Eval Platform"
-                date="May 2026" link="https://github.com/Nishant2306/argus"
-                live="https://nishant2306.github.io/argus/"
-                tech="Python · FastAPI · PostgreSQL · Streamlit · GitHub Actions · HDBSCAN" icon={(props) => <StarBadgeIcon {...props} />} gradient={t.accent2}
-                bullets={[
-                  "End-to-end tracing for multi-step LLM chains, auto-mining production traces into eval datasets via HDBSCAN clustering plus LLM labeling, adding 143 cases at 92% verified precision.",
-                  "80-case adversarial benchmark with a six-flag safety judge and a paired McNemar CI gate that flagged every injected prompt regression before merge, backed by a root-cause analyzer at 81% step-identification accuracy.",
+                  "Lua token-bucket rate limiting, per-team budgets, and circuit-breaker failover that held zero dropped requests through provider-outage drills, serving 12.8k requests through a 3-minute provider outage with zero client-visible errors at 3.6 ms p50 overhead, tracked in Prometheus and Grafana.",
                 ]}
               />
             </FadeInSection>
             <FadeInSection delay={0.1}>
+              <ProjectCard title="Argus - LLM Eval Platform"
+                date="May 2026" link="https://github.com/Nishant2306/argus"
+                live="https://nishant2306.github.io/argus/"
+                tech="Python · Anthropic Claude API · FastAPI · PostgreSQL · pgvector · Docker · Streamlit · GitHub Actions · HDBSCAN" icon={(props) => <StarBadgeIcon {...props} />} gradient={t.accent2}
+                bullets={[
+                  "End-to-end tracing for multi-step LLM chains across 1.6k+ pipeline runs, auto-mining production traces into eval datasets via HDBSCAN clustering plus LLM labeling, adding 143 cases at 92% verified precision.",
+                  "80-case adversarial benchmark with a six-flag safety judge and a paired McNemar CI gate that flagged every injected prompt regression before merge, backed by a root-cause analyzer at 81% step-identification accuracy.",
+                  "Validated a prompt rewrite through the gate that lifted the gated pass rate from 28.7% to 46.3% (p = 0.008).",
+                ]}
+              />
+            </FadeInSection>
+            <FadeInSection delay={0.2}>
               <ProjectCard title="Cue - AI Workspace Agent"
                 date="February 2026" link="https://github.com/Siriapps/Cue"
                 tech="Gemini · React · MongoDB Atlas · Model Context Protocol" icon={(props) => <BrainIcon {...props} />} gradient={t.accent}
@@ -2946,7 +2968,7 @@ export default function Portfolio() {
                 ]}
               />
             </FadeInSection>
-            <FadeInSection delay={0.2}>
+            <FadeInSection delay={0.1}>
               <ProjectCard title="DIVDASH"
                 date="October 2023" link="https://github.com/Nishant2306/DiveDash"
                 tech="React.js · Node.js · Firebase · TensorFlow · AWS Bedrock" icon={(props) => <ChartIcon {...props} />} gradient={t.accent2}
@@ -2956,7 +2978,7 @@ export default function Portfolio() {
                 ]}
               />
             </FadeInSection>
-            <FadeInSection delay={0.1}>
+            <FadeInSection delay={0.2}>
               <ProjectCard title="DISHA"
                 date="August 2024" link="https://github.com/satty26/disha"
                 tech="Dart · Flutter · AWS SageMaker · Android Studio" icon={(props) => <GradCapIcon {...props} />} gradient="#FFD700"
@@ -2966,7 +2988,7 @@ export default function Portfolio() {
                 ]}
               />
             </FadeInSection>
-            <FadeInSection delay={0.2}>
+            <FadeInSection delay={0.1}>
               <ProjectCard title="AID - Assistive Interface for the Deaf"
                 date="January 2023"
                 tech="Flutter · TensorFlow · Firebase · Blender" icon={(props) => <HandSignIcon {...props} />} gradient="#00d4ff"
@@ -3078,7 +3100,7 @@ export default function Portfolio() {
                   fontFamily: "'JetBrains Mono', monospace",
                   fontSize: "11px", color: t.accent2,
                   letterSpacing: "2px", marginBottom: "8px",
-                }}>AUG 2020 - MAY 2024</div>
+                }}>DEC 2020 - MAY 2024</div>
                 <h3 style={{
                   fontFamily: "'Syne', sans-serif",
                   fontSize: isMobile ? "18px" : "20px", fontWeight: 700, color: t.text,
