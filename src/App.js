@@ -38,7 +38,7 @@ import {
   SiSqlalchemy
 } from "react-icons/si";
 import { FaBrain, FaUsersCog, FaVrCardboard, FaCubes } from "react-icons/fa";
-import { RocketIcon, ClockIcon, BrainIcon, BoxIcon, StarBadgeIcon, ChartIcon, GradCapIcon, HandSignIcon, WrenchIcon } from "./components/ThemedIcons";
+import { RocketIcon, ClockIcon, BrainIcon, BoxIcon, StarBadgeIcon, ChartIcon, GradCapIcon, HandSignIcon, WrenchIcon, CursorIcon } from "./components/ThemedIcons";
 import resumePdf from "./assets/resume.pdf";
 // Imported so the bundler emits it as static/media/resume.<contenthash>.pdf.
 // The hash changes whenever the file does, so a new resume is never served
@@ -1716,6 +1716,7 @@ const Terminal = ({ open, onClose, scrollTo, toggleTheme, toggleMotion }) => {
     ],
     projects: () => [
       "SelfHealAPI - SDK upgrade auto-repair        github.com/Nishant2306/SelfHealAPI",
+      "Talos       - agentic UI automation          github.com/Nishant2306/meridian-agent-hands",
       "Relay       - LLM cost gateway                nishant2306.github.io/relay",
       "Argus       - LLM eval platform               nishant2306.github.io/argus",
       "Cue         - AI workspace agent              github.com/Siriapps/Cue",
@@ -2936,6 +2937,16 @@ export default function Portfolio() {
               />
             </FadeInSection>
             <FadeInSection delay={0.2}>
+              <ProjectCard title="Talos - Agentic UI Automation"
+                date="August 2026" link="https://github.com/Nishant2306/meridian-agent-hands"
+                tech="TypeScript · Node.js · Playwright · Claude API" icon={(props) => <CursorIcon {...props} />} gradient={t.accent}
+                bullets={[
+                  "AI agent that learns a task in no-API legacy banking software once (8 steps), then replays it as a versioned, hashed recipe with 0 model calls in 1.8 s, so production runs are fast, repeatable, and auditable.",
+                  "Built to be safe for banks: irreversible actions are always blocked, PII is pseudonymized, unexpected screens hand off to a human on the same live session, and replays survive UI changes via accessibility-tree locators, verified by 546 tests.",
+                ]}
+              />
+            </FadeInSection>
+            <FadeInSection delay={0.1}>
               <ProjectCard title="Relay - LLM Cost Gateway"
                 date="July 2026" link="https://github.com/Nishant2306/relay"
                 live="https://nishant2306.github.io/relay/"
@@ -2946,7 +2957,7 @@ export default function Portfolio() {
                 ]}
               />
             </FadeInSection>
-            <FadeInSection delay={0.1}>
+            <FadeInSection delay={0.2}>
               <ProjectCard title="Argus - LLM Eval Platform"
                 date="May 2026" link="https://github.com/Nishant2306/argus"
                 live="https://nishant2306.github.io/argus/"
@@ -2958,7 +2969,7 @@ export default function Portfolio() {
                 ]}
               />
             </FadeInSection>
-            <FadeInSection delay={0.2}>
+            <FadeInSection delay={0.1}>
               <ProjectCard title="Cue - AI Workspace Agent"
                 date="February 2026" link="https://github.com/Siriapps/Cue"
                 tech="Gemini · React · MongoDB Atlas · Model Context Protocol" icon={(props) => <BrainIcon {...props} />} gradient={t.accent}
@@ -2968,7 +2979,7 @@ export default function Portfolio() {
                 ]}
               />
             </FadeInSection>
-            <FadeInSection delay={0.1}>
+            <FadeInSection delay={0.2}>
               <ProjectCard title="DIVDASH"
                 date="October 2023" link="https://github.com/Nishant2306/DiveDash"
                 tech="React.js · Node.js · Firebase · TensorFlow · AWS Bedrock" icon={(props) => <ChartIcon {...props} />} gradient={t.accent2}
@@ -2978,7 +2989,7 @@ export default function Portfolio() {
                 ]}
               />
             </FadeInSection>
-            <FadeInSection delay={0.2}>
+            <FadeInSection delay={0.1}>
               <ProjectCard title="DISHA"
                 date="August 2024" link="https://github.com/satty26/disha"
                 tech="Dart · Flutter · AWS SageMaker · Android Studio" icon={(props) => <GradCapIcon {...props} />} gradient="#FFD700"
@@ -2988,7 +2999,7 @@ export default function Portfolio() {
                 ]}
               />
             </FadeInSection>
-            <FadeInSection delay={0.1}>
+            <FadeInSection delay={0.2}>
               <ProjectCard title="AID - Assistive Interface for the Deaf"
                 date="January 2023"
                 tech="Flutter · TensorFlow · Firebase · Blender" icon={(props) => <HandSignIcon {...props} />} gradient="#00d4ff"

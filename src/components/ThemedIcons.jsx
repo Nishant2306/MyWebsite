@@ -45,6 +45,23 @@ export const WrenchIcon = ({ size = 28, style = {} }) => (
   </span>
 );
 
+export const CursorIcon = ({ size = 28, style = {} }) => (
+  <span style={{ ...iconBase, ...style }}>
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <path d="M5 4L5 17L8.5 13.8L11 19.5L13.2 18.5L10.8 12.9L15.5 12.6L5 4Z" stroke="url(#cursorGrad)" strokeWidth="1.5" strokeLinejoin="round" fill="none"/>
+      <path d="M15 5.5C17.6 5.8 19.6 8 19.6 10.6C19.6 12.2 18.9 13.6 17.7 14.5" stroke="#7850ff" strokeWidth="1.2" strokeLinecap="round" opacity="0.7"/>
+      <path d="M17.2 3.8L15 5.5L16.8 7.6" stroke="#7850ff" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" opacity="0.7"/>
+      <circle cx="19" cy="18.5" r="1.2" stroke="#00ffc8" strokeWidth="1" fill="none" opacity="0.8"/>
+      <defs>
+        <linearGradient id="cursorGrad" x1="5" y1="4" x2="15.5" y2="19.5" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#00ffc8"/>
+          <stop offset="1" stopColor="#7850ff"/>
+        </linearGradient>
+      </defs>
+    </svg>
+  </span>
+);
+
 export const ClockIcon = ({ size = 28, style = {} }) => (
   <span style={{ ...iconBase, ...style }}>
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
