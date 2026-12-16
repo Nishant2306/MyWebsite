@@ -1,6 +1,11 @@
 import { useState, useEffect, useRef, useCallback, useMemo, createContext, useContext } from "react";
 import { FaJava, FaAmazon, FaMicrosoft, FaGithub, FaLinkedinIn, FaFileAlt, FaEnvelope, FaPhoneAlt, FaPaperPlane, FaPause, FaPlay, FaTerminal } from "react-icons/fa";
-import { LaptopVisual, InternVisual3D, FaceVisual, RobotVisual } from "./components/ExperienceVisuals";
+import { flushSync } from "react-dom";
+import Lenis from "lenis";
+import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { useGSAP } from "@gsap/react";
+import "lenis/dist/lenis.css";
 import {
   SiPython,
   SiJavascript,
@@ -40,6 +45,8 @@ import {
 import { FaBrain, FaUsersCog, FaVrCardboard, FaCubes } from "react-icons/fa";
 import { RocketIcon, ClockIcon, BrainIcon, BoxIcon, StarBadgeIcon, ChartIcon, GradCapIcon, HandSignIcon, WrenchIcon, CursorIcon } from "./components/ThemedIcons";
 import resumePdf from "./assets/resume.pdf";
+
+gsap.registerPlugin(ScrollTrigger, useGSAP);
 // Imported so the bundler emits it as static/media/resume.<contenthash>.pdf.
 // The hash changes whenever the file does, so a new resume is never served
 // from a stale browser or CDN cache. prebuild also copies it to
@@ -51,45 +58,45 @@ const useTheme = () => useContext(ThemeContext);
 
 const themes = {
   dark: {
-    bg: "#09090b",
+    bg: "#080f0d", // oklch(16% 0.012 175): dark tinted toward the mint, not zinc
     surface: "rgba(255,255,255,0.02)",
     surfaceHover: "rgba(255,255,255,0.05)",
     border: "rgba(255,255,255,0.06)",
     borderHover: "rgba(255,255,255,0.15)",
-    text: "#ffffff",
-    textSecondary: "rgba(255,255,255,0.6)",
-    textMuted: "rgba(255,255,255,0.3)",
+    text: "#e9f0ee", // oklch(95% 0.008 175)
+    textSecondary: "rgba(233,240,238,0.62)",
+    textMuted: "rgba(233,240,238,0.5)",
     textHeader: "rgba(255,255,255,0.9)",
     accent: "#00ffc8",
-    accent2: "#7850ff",
+    accent2: "#8f9bb3",
     scanline: "rgba(0,255,200,0.008)",
     particle1: "0,255,200",
     particle2: "120,80,255",
     glow1: "rgba(0,255,200,",
     glow2: "rgba(120,80,255,",
     cardBg: "rgba(255,255,255,0.02)",
-    navBg: "rgba(9,9,11,0.85)",
+    navBg: "rgba(8,15,13,0.85)",
     selection: "#00ffc840",
   },
   light: {
-    bg: "#f5f5f0",
+    bg: "#f1f7f5", // oklch(97% 0.007 175)
     surface: "rgba(0,0,0,0.02)",
     surfaceHover: "rgba(0,0,0,0.05)",
     border: "rgba(0,0,0,0.08)",
     borderHover: "rgba(0,0,0,0.2)",
-    text: "#1a1a2e",
+    text: "#141d1a", // oklch(22% 0.014 175)
     textSecondary: "rgba(0,0,0,0.6)",
-    textMuted: "rgba(0,0,0,0.3)",
+    textMuted: "rgba(0,0,0,0.55)",
     textHeader: "rgba(255,255,255,0.9)",
-    accent: "#00997a",
-    accent2: "#5a30cc",
+    accent: "#00795f", // 4.9:1 on the light page, so small dates stay readable
+    accent2: "#5b6474",
     scanline: "rgba(0,150,120,0.01)",
     particle1: "0,153,122",
     particle2: "90,48,204",
     glow1: "rgba(0,153,122,",
     glow2: "rgba(90,48,204,",
     cardBg: "rgba(255,255,255,0.7)",
-    navBg: "rgba(245,245,240,0.85)",
+    navBg: "rgba(241,247,245,0.85)",
     selection: "#00997a40",
   },
 };
@@ -105,530 +112,13 @@ const useResponsive = () => {
     isMobile: width < 640,
     isTablet: width >= 640 && width < 1024,
     isDesktop: width >= 1024,
+    compactNav: width < 900,
     width,
   };
 };
 
-const InteractiveBackground = () => {
-  const canvasRef = useRef(null);
-  const animRef = useRef(null);
-  const mouseRef = useRef({ clientX: -1000, clientY: -1000, px: -1000, py: -1000, speed: 0 });
-  const trailRef = useRef([]);
-  const { mode, motionOK } = useTheme();
-  const t = themes[mode];
-  const { isMobile } = useResponsive();
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas || !motionOK) return;
-    const ctx = canvas.getContext("2d");
-    let particles = [];
-    let ripples = [];
-    let meteors = [];
-    let attractors = [];
-    let frame = 0;
-    const PARTICLE_COUNT = isMobile ? 50 : 140;
-    const MAX_TRAIL = 30;
-    const MAX_RIPPLES = 8;
-
-    // Particles, ripples and the cursor trail all live in *document* space.
-    // The canvas itself only ever covers the viewport and is fixed to it; draw()
-    // translates the context by the scroll offset so the document-space maths
-    // below needs no changes. Keeping the element viewport-sized and fixed is
-    // what stops it adding scrollable overflow to the page.
-    const field = { w: 0, h: 0 };
-
-    const resize = () => {
-      // clientWidth excludes the scrollbar; innerWidth includes it. Sizing the
-      // bitmap to innerWidth while the element laid out at the narrower content
-      // width was what scaled the whole surface and dragged the cursor glow off
-      // the pointer, worse the further down the page you scrolled.
-      const vw = document.documentElement.clientWidth;
-      const vh = window.innerHeight;
-
-      canvas.width = vw;
-      canvas.height = vh;
-      // Pin the CSS box to the bitmap so the surface is never scaled.
-      canvas.style.width = `${vw}px`;
-      canvas.style.height = `${vh}px`;
-
-      field.w = vw;
-      field.h = Math.max(document.documentElement.scrollHeight, vh);
-    };
-    resize();
-    window.addEventListener("resize", resize);
-
-    for (let i = 0; i < PARTICLE_COUNT; i++) {
-      particles.push({
-        x: Math.random() * field.w,
-        y: Math.random() * field.h,
-        vx: (Math.random() - 0.5) * 0.6,
-        vy: (Math.random() - 0.5) * 0.6,
-        baseR: Math.random() * 2.5 + 0.5,
-        r: 0,
-        color: Math.random() > 0.5 ? 1 : 2,
-        phase: Math.random() * Math.PI * 2,
-        freq: 0.005 + Math.random() * 0.01,
-        orbitRadius: 0,
-        orbitAngle: Math.random() * Math.PI * 2,
-        trail: [],
-      });
-    }
-
-    for (let i = 0; i < (isMobile ? 2 : 5); i++) {
-      attractors.push({
-        x: Math.random() * field.w,
-        y: Math.random() * field.h,
-        strength: 0.02 + Math.random() * 0.03,
-        radius: 200 + Math.random() * 200,
-        phase: Math.random() * Math.PI * 2,
-      });
-    }
-
-    const spawnMeteor = () => {
-      if (meteors.length < 3) {
-        const side = Math.random();
-        meteors.push({
-          x: side > 0.5 ? -50 : field.w + 50,
-          y: Math.random() * field.h * 0.5,
-          vx: (side > 0.5 ? 1 : -1) * (3 + Math.random() * 4),
-          vy: 2 + Math.random() * 3,
-          life: 1,
-          length: 60 + Math.random() * 100,
-          width: 1 + Math.random() * 2,
-        });
-      }
-    };
-
-    const addRipple = (x, y, maxR) => {
-      if (ripples.length < MAX_RIPPLES) {
-        ripples.push({ x, y, r: 0, maxR: maxR || 200, life: 1 });
-      }
-    };
-
-    const draw = () => {
-      frame++;
-      // Clear the bitmap in its own (viewport) coordinates...
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      // ...then slide the canvas under the document so everything below can go
-      // on being written in document coordinates.
-      ctx.translate(-window.scrollX, -window.scrollY);
-
-      // Convert viewport coords to document coords every frame so the trail
-      // stays glued to the cursor even while scrolling (scroll changes the
-      // document position under a stationary cursor).
-      const m = mouseRef.current;
-      const hasMouse = m.clientX > -999;
-      const mx = hasMouse ? m.clientX : -1000;
-      const my = hasMouse ? m.clientY + window.scrollY : -1000;
-      if (hasMouse) {
-        const frameDist = m.px > -999 ? Math.sqrt((mx - m.px) ** 2 + (my - m.py) ** 2) : 0;
-        m.speed = m.speed * 0.7 + frameDist * 0.3;
-        m.px = mx;
-        m.py = my;
-      }
-      const mSpeed = m.speed;
-
-      if (mx > 0 && my > 0) {
-        trailRef.current.push({ x: mx, y: my, life: 1 });
-        if (trailRef.current.length > MAX_TRAIL) trailRef.current.shift();
-      }
-
-       if (mx > 0 && my > 0 && !isMobile) {
-        const cappedSpeed = Math.min(mSpeed, 25);
-
-        const fieldLines = 6;
-        for (let i = 0; i < fieldLines; i++) {
-          const angle = (i / fieldLines) * Math.PI * 2 + frame * 0.008;
-          const innerR = 30 + Math.sin(frame * 0.02 + i) * 10;
-          const outerR = 80 + cappedSpeed * 1.5 + Math.sin(frame * 0.015 + i * 0.5) * 20;
-          ctx.beginPath();
-          ctx.arc(mx, my, innerR + (outerR - innerR) * 0.5, angle - 0.3, angle + 0.3);
-          ctx.strokeStyle = `${t.glow1}${Math.min(0.12, 0.05 + cappedSpeed * 0.002)})`;
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
-        }
-        const glowRadius = 100 + cappedSpeed * 2;
-        const grd = ctx.createRadialGradient(mx, my, 0, mx, my, glowRadius);
-        grd.addColorStop(0, `${t.glow1}${Math.min(0.06, 0.03 + cappedSpeed * 0.001)})`);
-        grd.addColorStop(0.4, `${t.glow2}${0.012})`);
-        grd.addColorStop(1, `${t.glow1}0)`);
-        ctx.fillStyle = grd;
-        ctx.beginPath();
-        ctx.arc(mx, my, glowRadius, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      if (trailRef.current.length > 1 && !isMobile) {
-        for (let i = 1; i < trailRef.current.length; i++) {
-          const p = trailRef.current[i - 1];
-          const c = trailRef.current[i];
-          const alpha = (i / trailRef.current.length) * 0.4;
-          ctx.beginPath();
-          ctx.moveTo(p.x, p.y);
-          ctx.lineTo(c.x, c.y);
-          ctx.strokeStyle = `${t.glow1}${alpha})`;
-          ctx.lineWidth = (i / trailRef.current.length) * 3;
-          ctx.stroke();
-        }
-        trailRef.current.forEach(p => { p.life -= 0.03; });
-        trailRef.current = trailRef.current.filter(p => p.life > 0);
-      }
-
-      ripples.forEach(rip => {
-        ctx.beginPath();
-        ctx.arc(rip.x, rip.y, rip.r, 0, Math.PI * 2);
-        ctx.strokeStyle = `${t.glow1}${rip.life * 0.3})`;
-        ctx.lineWidth = 2 * rip.life;
-        ctx.stroke();
-        rip.r += 3;
-        rip.life -= 0.015;
-      });
-      ripples = ripples.filter(r => r.life > 0);
-
-      if (frame % 180 === 0) spawnMeteor();
-      meteors.forEach(m => {
-        const grad = ctx.createLinearGradient(
-          m.x, m.y, m.x - m.vx * m.length * 0.3, m.y - m.vy * m.length * 0.3
-        );
-        grad.addColorStop(0, `${t.glow1}${m.life * 0.6})`);
-        grad.addColorStop(1, `${t.glow1}0)`);
-        ctx.beginPath();
-        ctx.moveTo(m.x, m.y);
-        ctx.lineTo(m.x - m.vx * m.length * 0.3, m.y - m.vy * m.length * 0.3);
-        ctx.strokeStyle = grad;
-        ctx.lineWidth = m.width;
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(m.x, m.y, Math.max(0.1, 3 * m.life), 0, Math.PI * 2);
-        ctx.fillStyle = `${t.glow1}${m.life * 0.8})`;
-        ctx.fill();
-        m.x += m.vx;
-        m.y += m.vy;
-        m.life -= 0.003;
-      });
-      meteors = meteors.filter(m => m.life > 0 && m.x > -200 && m.x < field.w + 200);
-
-      const connectionMaxCheck = isMobile ? 80 : particles.length;
-      particles.forEach((p, i) => {
-        p.r = Math.max(0.1, p.baseR + Math.sin(frame * p.freq + p.phase) * 1);
-
-        attractors.forEach(a => {
-          a.phase += 0.001;
-          const ax = a.x + Math.sin(a.phase) * 100;
-          const ay = a.y + Math.cos(a.phase * 0.7) * 100;
-          const dx = ax - p.x;
-          const dy = ay - p.y;
-          const dist = Math.sqrt(dx * dx + dy * dy);
-          if (dist < a.radius && dist > 10) {
-            const force = a.strength * (1 - dist / a.radius);
-            p.vx += (dx / dist) * force;
-            p.vy += (dy / dist) * force;
-          }
-        });
-
-        const dx = mx - p.x;
-        const dy = my - p.y;
-        const dist = Math.sqrt(dx * dx + dy * dy);
-
-        if (dist < 300 && dist > 5) {
-          const force = 0.15 * (1 - dist / 300);
-          p.vx += (dx / dist) * force;
-          p.vy += (dy / dist) * force;
-          const perpX = -dy / dist;
-          const perpY = dx / dist;
-          p.vx += perpX * force * 0.5;
-          p.vy += perpY * force * 0.5;
-          if (dist < 80) {
-            p.orbitRadius = dist;
-            p.orbitAngle += 0.03;
-            const targetX = mx + Math.cos(p.orbitAngle) * p.orbitRadius;
-            const targetY = my + Math.sin(p.orbitAngle) * p.orbitRadius;
-            p.vx += (targetX - p.x) * 0.02;
-            p.vy += (targetY - p.y) * 0.02;
-          }
-        }
-
-        if (dist < 100 && mSpeed > 8 && Math.random() < 0.02) {
-          addRipple(p.x, p.y, 80);
-        }
-
-        p.vx *= 0.985;
-        p.vy *= 0.985;
-        const maxV = 3;
-        const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
-        if (speed > maxV) {
-          p.vx = (p.vx / speed) * maxV;
-          p.vy = (p.vy / speed) * maxV;
-        }
-
-        p.x += p.vx;
-        p.y += p.vy;
-
-        if (p.x < -50) p.x = field.w + 50;
-        if (p.x > field.w + 50) p.x = -50;
-        if (p.y < -50) p.y = field.h + 50;
-        if (p.y > field.h + 50) p.y = -50;
-
-        p.trail.push({ x: p.x, y: p.y });
-        if (p.trail.length > 8) p.trail.shift();
-
-        const glow = dist < 250 ? 1 - dist / 250 : 0;
-        const baseAlpha = 0.25 + Math.sin(frame * p.freq + p.phase) * 0.1;
-        const colorStr = p.color === 1 ? t.particle1 : t.particle2;
-
-        if (p.trail.length > 1 && speed > 0.5) {
-          for (let ti = 1; ti < p.trail.length; ti++) {
-            const ta = (ti / p.trail.length) * 0.15;
-            ctx.beginPath();
-            ctx.moveTo(p.trail[ti - 1].x, p.trail[ti - 1].y);
-            ctx.lineTo(p.trail[ti].x, p.trail[ti].y);
-            ctx.strokeStyle = `rgba(${colorStr},${ta})`;
-            ctx.lineWidth = p.r * (ti / p.trail.length);
-            ctx.stroke();
-          }
-        }
-
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, Math.max(0.1, p.r + glow * 4), 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(${colorStr},${baseAlpha + glow * 0.6})`;
-        ctx.fill();
-
-        if (glow > 0.3) {
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, Math.max(0.1, p.r + glow * 12), 0, Math.PI * 2);
-          ctx.strokeStyle = `rgba(${colorStr},${glow * 0.15})`;
-          ctx.lineWidth = 1;
-          ctx.stroke();
-        }
-
-        const jEnd = Math.min(i + 30, connectionMaxCheck);
-        for (let j = i + 1; j < jEnd; j++) {
-          if (j >= particles.length) break;
-          const p2 = particles[j];
-          const d = Math.sqrt((p.x - p2.x) ** 2 + (p.y - p2.y) ** 2);
-          const maxDist = 130 + glow * 80;
-          if (d < maxDist) {
-            const lineAlpha = 0.06 * (1 - d / maxDist) + glow * 0.08;
-            const d2 = Math.sqrt((mx - p2.x) ** 2 + (my - p2.y) ** 2);
-            const nearMouse = (dist < 200 || d2 < 200);
-            ctx.beginPath();
-            ctx.moveTo(p.x, p.y);
-            ctx.lineTo(p2.x, p2.y);
-            if (nearMouse) {
-              const lineGrad = ctx.createLinearGradient(p.x, p.y, p2.x, p2.y);
-              lineGrad.addColorStop(0, `rgba(${t.particle1},${lineAlpha})`);
-              lineGrad.addColorStop(1, `rgba(${t.particle2},${lineAlpha})`);
-              ctx.strokeStyle = lineGrad;
-              ctx.lineWidth = 1.2;
-            } else {
-              ctx.strokeStyle = `rgba(${t.particle1},${lineAlpha * 0.5})`;
-              ctx.lineWidth = 0.6;
-            }
-            ctx.stroke();
-          }
-        }
-      });
-
-      if (!isMobile) {
-        for (let h = 0; h < 4; h++) {
-          const hx = (field.w * (h + 1)) / 5 + Math.sin(frame * 0.003 + h * 2) * 80;
-          const hy = (frame * 0.15 + h * field.h * 0.25) % field.h;
-          const hr = 20 + Math.sin(frame * 0.01 + h) * 8;
-          ctx.beginPath();
-          for (let s = 0; s <= 6; s++) {
-            const a = (s / 6) * Math.PI * 2 + frame * 0.005;
-            const px = hx + Math.cos(a) * hr;
-            const py = hy + Math.sin(a) * hr;
-            s === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
-          }
-          ctx.closePath();
-          ctx.strokeStyle = `rgba(${t.particle2},0.06)`;
-          ctx.lineWidth = 1;
-          ctx.stroke();
-        }
-      }
-
-      animRef.current = requestAnimationFrame(draw);
-    };
-    draw();
-
-    const handleClick = (e) => {
-      addRipple(e.clientX, e.clientY + window.scrollY, 250);
-      particles.forEach(p => {
-        const dx = p.x - (e.clientX);
-        const dy = p.y - (e.clientY + window.scrollY);
-        const dist = Math.sqrt(dx * dx + dy * dy);
-        if (dist < 200 && dist > 0) {
-          const force = (1 - dist / 200) * 5;
-          p.vx += (dx / dist) * force;
-          p.vy += (dy / dist) * force;
-        }
-      });
-    };
-
-    const handleMouse = (e) => {
-      mouseRef.current.clientX = e.clientX;
-      mouseRef.current.clientY = e.clientY;
-    };
-
-    const handleTouch = (e) => {
-      if (e.touches.length > 0) {
-        mouseRef.current.clientX = e.touches[0].clientX;
-        mouseRef.current.clientY = e.touches[0].clientY;
-      }
-    };
-
-    window.addEventListener("mousemove", handleMouse);
-    window.addEventListener("click", handleClick);
-    window.addEventListener("touchmove", handleTouch, { passive: true });
-
-    const resizeInterval = setInterval(resize, 2000);
-
-    return () => {
-      cancelAnimationFrame(animRef.current);
-      window.removeEventListener("resize", resize);
-      window.removeEventListener("mousemove", handleMouse);
-      window.removeEventListener("click", handleClick);
-      window.removeEventListener("touchmove", handleTouch);
-      clearInterval(resizeInterval);
-    };
-  }, [mode, isMobile, motionOK]);
-
-  if (!motionOK) return null;
-
-  return (
-    <canvas
-      ref={canvasRef}
-      style={{
-        // Fixed and viewport-sized: an absolutely positioned, document-tall
-        // canvas adds scrollable overflow to the root div (whose overflow-y
-        // computes to auto because overflow-x is hidden), which spawns a second
-        // scrollbar and swallows the first wheel event of every scroll.
-        position: "fixed",
-        top: 0,
-        left: 0,
-        // Dimensions are set in px by resize(), never here, so the element can
-        // never be laid out at a size the bitmap has to scale to.
-        pointerEvents: "none",
-        zIndex: 0,
-      }}
-    />
-  );
-};
-
-const FadeInSection = ({ children, delay = 0 }) => {
-  const ref = useRef(null);
-  const [visible, setVisible] = useState(false);
-  const { motionOK } = useTheme();
-
-  useEffect(() => {
-    const observer = new IntersectionObserver(
-      ([entry]) => { if (entry.isIntersecting) setVisible(true); },
-      { threshold: 0.1 }
-    );
-    if (ref.current) observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, []);
-
-  const shown = visible || !motionOK;
-  return (
-    <div
-      ref={ref}
-      style={{
-        opacity: shown ? 1 : 0,
-        transform: shown ? "translateY(0)" : "translateY(50px)",
-        transition: motionOK ? `all 0.8s cubic-bezier(0.16, 1, 0.3, 1) ${delay}s` : "none",
-      }}
-    >
-      {children}
-    </div>
-  );
-};
-
-const GlitchText = ({ text }) => {
-  const [glitch, setGlitch] = useState(false);
-  const { motionOK } = useTheme();
-
-  useEffect(() => {
-    if (!motionOK) return;
-    const interval = setInterval(() => {
-      setGlitch(true);
-      setTimeout(() => setGlitch(false), 200);
-    }, 4000);
-    return () => clearInterval(interval);
-  }, [motionOK]);
-
-  return (
-    <span style={{ position: "relative", display: "inline-block" }}>
-      <span style={{ position: "relative", zIndex: 2 }}>{text}</span>
-      {glitch && (
-        <>
-          <span style={{
-            position: "absolute", top: "-2px", left: "3px",
-            color: "#00ffc8", zIndex: 1, clipPath: "inset(20% 0 30% 0)",
-            opacity: 0.8,
-          }}>{text}</span>
-          <span style={{
-            position: "absolute", top: "2px", left: "-3px",
-            color: "#7850ff", zIndex: 1, clipPath: "inset(50% 0 10% 0)",
-            opacity: 0.8,
-          }}>{text}</span>
-        </>
-      )}
-    </span>
-  );
-};
-
-const TypeWriter = ({ texts, speed = 80 }) => {
-  const [textIndex, setTextIndex] = useState(0);
-  const [charIndex, setCharIndex] = useState(0);
-  const [deleting, setDeleting] = useState(false);
-  const { motionOK } = useTheme();
-
-  useEffect(() => {
-    if (!motionOK) return;
-    const current = texts[textIndex];
-    const timeout = setTimeout(() => {
-      if (!deleting) {
-        if (charIndex < current.length) {
-          setCharIndex(charIndex + 1);
-        } else {
-          setTimeout(() => setDeleting(true), 1800);
-        }
-      } else {
-        if (charIndex > 0) {
-          setCharIndex(charIndex - 1);
-        } else {
-          setDeleting(false);
-          setTextIndex((textIndex + 1) % texts.length);
-        }
-      }
-    }, deleting ? speed / 2 : speed);
-    return () => clearTimeout(timeout);
-  }, [charIndex, deleting, textIndex, texts, speed, motionOK]);
-
-  if (!motionOK) {
-    return (
-      <span>
-        {texts[0]}
-        <span style={{ borderRight: "2px solid #00ffc8", marginLeft: "2px" }}>&nbsp;</span>
-      </span>
-    );
-  }
-
-  return (
-    <span>
-      {texts[textIndex].substring(0, charIndex)}
-      <span style={{
-        borderRight: "2px solid #00ffc8",
-        animation: "blink 1s step-end infinite",
-        marginLeft: "2px",
-      }}>&nbsp;</span>
-    </span>
-  );
-};
+// Sections render in place. The signature is the page's one moving moment.
+const FadeInSection = ({ children }) => <div>{children}</div>;
 
 const SkillOrb = ({ name, color, isMobile }) => {
   const [hovered, setHovered] = useState(false);
@@ -687,6 +177,8 @@ const SkillOrb = ({ name, color, isMobile }) => {
 
   const Icon = getTechIcon(name);
 
+  // Quiet by default: icons sit in the text colour and only take their brand
+  // colour on hover, so the section reads as a list rather than a light show.
   return (
     <div
       onMouseEnter={() => setHovered(true)}
@@ -695,34 +187,27 @@ const SkillOrb = ({ name, color, isMobile }) => {
         display: "inline-flex",
         alignItems: "center",
         gap: "8px",
-        padding: "8px 16px",
+        padding: "7px 14px",
         maxWidth: isMobile && isAwsSkill ? "100%" : undefined,
-        borderRadius: "40px",
-        border: `1px solid ${hovered ? color : t.border}`,
-        background: hovered ? `${color}15` : t.surface,
+        borderRadius: "6px",
+        border: `1px solid ${hovered ? t.borderHover : t.border}`,
+        background: t.surface,
         cursor: "default",
-        transition: "all 0.4s ease",
-        transform: hovered ? "translateY(-3px) scale(1.05)" : "translateY(0)",
-        boxShadow: hovered ? `0 8px 30px ${color}20` : "none",
+        transition: "border-color 0.2s ease",
       }}
     >
-      <span style={{
-        width: "6px", height: "6px", borderRadius: "50%",
-        background: color,
-        boxShadow: `0 0 ${hovered ? 12 : 6}px ${color}`,
-        transition: "all 0.3s",
-        flexShrink: 0,
-      }} />
       {Icon && (
-        <span style={{ display: "flex", alignItems: "center", justifyContent: "center", color, fontSize: 14 }}>
+        <span style={{
+          display: "flex", alignItems: "center", justifyContent: "center",
+          color: hovered ? color : t.textMuted, fontSize: 14, transition: "color 0.2s ease",
+        }}>
           <Icon />
         </span>
       )}
       <span style={{
-        fontFamily: "'JetBrains Mono', monospace",
-        fontSize: "12px",
+        fontFamily: "'IBM Plex Sans', sans-serif",
+        fontSize: "13px",
         color: hovered ? t.text : t.textSecondary,
-        letterSpacing: "0.5px",
         transition: "color 0.3s",
         whiteSpace: isMobile && isAwsSkill ? "normal" : "nowrap",
         overflowWrap: isMobile && isAwsSkill ? "anywhere" : "normal",
@@ -731,178 +216,122 @@ const SkillOrb = ({ name, color, isMobile }) => {
   );
 };
 
+// A plain figure with a hairline on its left: the numbers carry the weight,
+// so there is no box, glow or count-up around them.
 const StatCard = ({ value, suffix, label, isMobile }) => {
-  const { mode, motionOK } = useTheme();
+  const { mode } = useTheme();
   const t = themes[mode];
-  const ref = useRef(null);
-  const [display, setDisplay] = useState(0);
-  const [hovered, setHovered] = useState(false);
-  const started = useRef(false);
-
-  useEffect(() => {
-    if (!motionOK || typeof IntersectionObserver === "undefined") {
-      setDisplay(value);
-      return;
-    }
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting && !started.current) {
-          started.current = true;
-          const startTime = performance.now();
-          const duration = 1600;
-          const tick = (now) => {
-            const p = Math.min(1, (now - startTime) / duration);
-            const eased = 1 - Math.pow(1 - p, 3);
-            setDisplay(Math.round(value * eased));
-            if (p < 1) requestAnimationFrame(tick);
-          };
-          requestAnimationFrame(tick);
-          // rAF pauses in hidden tabs, so pin the final value as a fallback
-          setTimeout(() => setDisplay(value), duration + 200);
-        }
-      },
-      { threshold: 0.4 }
-    );
-    if (ref.current) observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, [value, motionOK]);
 
   return (
-    <div
-      ref={ref}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      style={{
-        position: "relative",
-        padding: isMobile ? "18px 16px" : "24px 20px",
-        borderRadius: "14px",
-        border: `1px solid ${hovered ? `${t.accent}50` : t.border}`,
-        background: hovered ? t.surfaceHover : t.cardBg,
-        overflow: "hidden",
-        cursor: "default",
-        transition: "all 0.4s cubic-bezier(0.16, 1, 0.3, 1)",
-        transform: hovered ? "translateY(-4px)" : "translateY(0)",
-        boxShadow: hovered ? `0 16px 40px rgba(0,0,0,0.25), 0 0 20px ${t.accent}15` : "none",
-      }}
-    >
-      <div style={{
-        position: "absolute", top: 0, left: 0, right: 0, height: "2px",
-        background: `linear-gradient(90deg, ${t.accent}, ${t.accent2})`,
-        transform: hovered ? "scaleX(1)" : "scaleX(0.35)",
-        transformOrigin: "left",
-        transition: "transform 0.5s cubic-bezier(0.16, 1, 0.3, 1)",
-        opacity: hovered ? 1 : 0.6,
-      }} />
+    <div style={{
+      borderLeft: `1px solid ${t.borderHover}`,
+      padding: isMobile ? "2px 0 2px 14px" : "2px 0 2px 20px",
+    }}>
       <div style={{
         fontFamily: "'Syne', sans-serif",
-        fontSize: isMobile ? "26px" : "34px", fontWeight: 800,
-        background: `linear-gradient(135deg, ${t.accent}, ${t.accent2})`,
-        WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent",
-        lineHeight: 1.1,
-      }}>{display}{suffix}</div>
+        fontSize: isMobile ? "28px" : "38px", fontWeight: 700,
+        color: t.text, lineHeight: 1.1, letterSpacing: "-1px",
+      }}>{value}{suffix}</div>
       <div style={{
-        fontFamily: "'JetBrains Mono', monospace",
-        fontSize: isMobile ? "9px" : "10px", color: hovered ? t.textSecondary : t.textMuted,
-        letterSpacing: "1.5px", textTransform: "uppercase", marginTop: "8px",
-        transition: "color 0.3s", lineHeight: 1.5,
+        fontFamily: "'IBM Plex Sans', sans-serif",
+        fontSize: isMobile ? "12px" : "13px", color: t.textSecondary,
+        marginTop: "6px", lineHeight: 1.4,
       }}>{label}</div>
     </div>
   );
 };
 
-const TimelineCard = ({ role, company, period, location, bullets, tech }) => {
-  const [hovered, setHovered] = useState(false);
-  const [scrollProgress, setScrollProgress] = useState(0);
+// Section title with a hairline above it. `note` is an optional short fact
+// shown on the right, such as a date range.
+const SectionHeading = ({ children, note }) => {
   const { mode } = useTheme();
   const t = themes[mode];
   const { isMobile } = useResponsive();
-  const cardRef = useRef(null);
-
-  useEffect(() => {
-    const handleScroll = () => {
-      if (!cardRef.current) return;
-      const rect = cardRef.current.getBoundingClientRect();
-      const vh = window.innerHeight || 1;
-      const center = rect.top + rect.height / 2;
-      const distanceFromCenter = Math.abs(center - vh / 2);
-      let p = 1 - distanceFromCenter / (vh / 1.2);
-      if (p < 0) p = 0;
-      if (p > 1) p = 1;
-      setScrollProgress(p);
-    };
-
-    handleScroll();
-    window.addEventListener("scroll", handleScroll);
-    window.addEventListener("resize", handleScroll);
-    return () => {
-      window.removeEventListener("scroll", handleScroll);
-      window.removeEventListener("resize", handleScroll);
-    };
-  }, []);
-
-  const variant =
-    role.toLowerCase().includes("ar/vr") || company.toLowerCase().includes("tata")
-      ? "arvr"
-      : "default";
 
   return (
-    <div
-      ref={cardRef}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      style={{
-        position: "relative",
-        padding: isMobile ? "24px 20px" : "32px",
-        borderRadius: "16px",
-        border: `1px solid ${t.border}`,
-        background: hovered ? t.surfaceHover : t.cardBg,
-        transition: "all 0.5s ease",
-        transform: hovered ? "translateY(-4px)" : "none",
-        boxShadow: hovered ? "0 20px 60px rgba(0,0,0,0.15)" : "none",
-        cursor: "default",
-      }}
-    >
-      <div style={{
-        position: "absolute", top: isMobile ? "24px" : "32px", left: "0",
-        width: "3px", height: hovered ? "60px" : "40px",
-        background: `linear-gradient(180deg, ${t.accent}, transparent)`,
-        borderRadius: "2px",
-        transition: "height 0.4s ease",
+    <div style={{
+      borderTop: `1px solid ${t.border}`,
+      paddingTop: isMobile ? "20px" : "28px",
+      marginBottom: isMobile ? "32px" : "48px",
+      display: "flex", justifyContent: "space-between", alignItems: "baseline",
+      gap: "16px", flexWrap: "wrap",
+    }}>
+      <h2 className="sh" aria-label={typeof children === "string" ? children : undefined} style={{
+        fontFamily: "'Syne', sans-serif",
+        fontSize: isMobile ? "28px" : "clamp(32px, 3.6vw, 44px)",
+        fontWeight: 700, color: t.text,
+        margin: 0, letterSpacing: "-1px", lineHeight: 1.1,
+      }}>{typeof children === "string" ? <MaskedWords text={children} className="sh-word" /> : children}</h2>
+      {note && (
+        <span style={{
+          fontFamily: "'IBM Plex Sans', sans-serif",
+          fontSize: "12px", color: t.textMuted, letterSpacing: "0.5px",
+        }}>{note}</span>
+      )}
+    </div>
+  );
+};
+
+// One row of the experience timeline: dates and company on the left, the role
+// and what came of it on the right. Stacks into one column on phones.
+const TimelineCard = ({ role, company, period, location, bullets, tech }) => {
+  const { mode } = useTheme();
+  const t = themes[mode];
+  const { isMobile, isDesktop } = useResponsive();
+
+  return (
+    <div className="xp-row" style={{
+      display: "grid",
+      gridTemplateColumns: isDesktop ? "220px 1fr" : "1fr",
+      gap: isDesktop ? "40px" : "12px",
+      padding: isMobile ? "28px 0" : "36px 0",
+      borderBottom: `1px solid ${t.border}`,
+      position: "relative",
+    }}>
+      <span aria-hidden="true" className="xp-dot" style={{
+        position: "absolute", left: isMobile ? "-22px" : "-30px", top: isMobile ? "32px" : "40px",
+        width: "9px", height: "9px", borderRadius: "50%",
+        background: t.bg, border: `1px solid ${t.borderHover}`,
       }} />
-      <div style={{ marginLeft: isMobile ? "12px" : "16px" }}>
+      <div>
         <div style={{
-          fontFamily: "'JetBrains Mono', monospace",
-          fontSize: "11px", color: t.accent,
-          letterSpacing: "2px", textTransform: "uppercase", marginBottom: "8px",
+          fontFamily: "'IBM Plex Sans', sans-serif",
+          fontSize: "12px", color: t.accent, letterSpacing: "0.5px", marginBottom: "6px",
         }}>{period}</div>
-        <h3 style={{
-          fontFamily: "'Space Grotesk', sans-serif",
-          fontSize: isMobile ? "18px" : "22px", fontWeight: 700, color: t.text,
-          margin: "0 0 4px 0",
-        }}>{role}</h3>
         <div style={{
-          fontFamily: "'Space Grotesk', sans-serif",
-          fontSize: isMobile ? "13px" : "15px", color: t.textSecondary, marginBottom: "4px",
-        }}>{company} · {location}</div>
+          fontFamily: "'IBM Plex Sans', sans-serif",
+          fontSize: "15px", fontWeight: 600, color: t.text,
+        }}>{company}</div>
+        <div style={{
+          fontFamily: "'IBM Plex Sans', sans-serif",
+          fontSize: "13px", color: t.textMuted, marginTop: "2px",
+        }}>{location}</div>
+      </div>
+      <div>
+        <h3 style={{
+          fontFamily: "'IBM Plex Sans', sans-serif",
+          fontSize: isMobile ? "19px" : "22px", fontWeight: 600, color: t.text,
+          margin: "0 0 8px 0", letterSpacing: "-0.3px",
+        }}>{role}</h3>
         {tech && (
           <div style={{
-            fontFamily: "'JetBrains Mono', monospace",
-            fontSize: "11px", color: t.accent2, marginBottom: "16px", letterSpacing: "0.5px",
-            lineHeight: 1.6,
+            fontFamily: "'IBM Plex Sans', sans-serif",
+            fontSize: "11.5px", color: t.textMuted, marginBottom: "16px",
+            lineHeight: 1.7,
           }}>{tech}</div>
         )}
-        <ul style={{ margin: 0, paddingLeft: "16px", listStyleType: "none" }}>
+        <ul style={{ margin: 0, padding: 0, listStyleType: "none" }}>
           {bullets.map((b, i) => (
             <li key={i} style={{
-              fontFamily: "'Space Grotesk', sans-serif",
-              fontSize: isMobile ? "13px" : "14px", color: t.textSecondary,
-              lineHeight: "1.7", marginBottom: "8px",
-              position: "relative", paddingLeft: "12px",
+              fontFamily: "'IBM Plex Sans', sans-serif",
+              fontSize: isMobile ? "14px" : "15px", color: t.textSecondary,
+              lineHeight: 1.7, marginBottom: "10px",
+              position: "relative", paddingLeft: "18px",
             }}>
               <span style={{
-                position: "absolute", left: 0, top: "10px",
-                width: "4px", height: "4px", borderRadius: "50%",
-                background: `${t.accent}80`,
+                position: "absolute", left: 0, top: "0.85em",
+                width: "8px", height: "1px",
+                background: t.textMuted,
               }} />
               {b}
             </li>
@@ -915,7 +344,7 @@ const TimelineCard = ({ role, company, period, location, bullets, tech }) => {
 
 const ProjectCard = ({ title, tech, bullets, icon, date, link, live }) => {
   const [hovered, setHovered] = useState(false);
-  const { mode, motionOK } = useTheme();
+  const { mode } = useTheme();
   const t = themes[mode];
   const { isMobile } = useResponsive();
 
@@ -927,12 +356,11 @@ const ProjectCard = ({ title, tech, bullets, icon, date, link, live }) => {
     display: "flex",
     flexDirection: "column",
     padding: isMobile ? "24px 20px" : "32px",
-    borderRadius: "16px",
-    border: `1px solid ${hovered ? `${t.accent}40` : t.border}`,
+    borderRadius: "12px",
+    border: `1px solid ${hovered ? t.borderHover : t.border}`,
     background: hovered ? t.surfaceHover : t.cardBg,
-    transition: "all 0.5s cubic-bezier(0.16, 1, 0.3, 1)",
-    transform: hovered && motionOK ? "translateY(-6px)" : "translateY(0)",
-    boxShadow: hovered ? "0 24px 60px rgba(0,0,0,0.2)" : "none",
+    transition: "border-color 220ms var(--ease-out), background-color 220ms var(--ease-out), transform 220ms var(--ease-out)",
+    isolation: "isolate",
     cursor: link && !splitLinks ? "pointer" : "default",
     position: "relative",
     overflow: "hidden",
@@ -946,31 +374,31 @@ const ProjectCard = ({ title, tech, bullets, icon, date, link, live }) => {
     <>
       <div style={{
         position: "absolute", top: "-10px", right: "-10px",
-        opacity: hovered ? 0.2 : 0.08,
-        transition: "opacity 0.5s", filter: "blur(1px)",
+        opacity: hovered ? 0.14 : 0.06,
+        transition: "opacity 0.3s",
       }}>{icon && icon({ size: isMobile ? 80 : 110 })}</div>
       {date && (
         <div style={{
-          fontFamily: "'JetBrains Mono', monospace",
-          fontSize: "11px", color: t.accent,
-          letterSpacing: "2px", textTransform: "uppercase", marginBottom: "8px",
+          fontFamily: "'IBM Plex Sans', sans-serif",
+          fontSize: "12px", color: t.accent,
+          letterSpacing: "0.5px", marginBottom: "10px",
         }}>{date}</div>
       )}
       <div style={{
-        fontFamily: "'JetBrains Mono', monospace",
-        fontSize: "11px", color: t.accent2, letterSpacing: "1px", marginBottom: "12px",
+        fontFamily: "'IBM Plex Sans', sans-serif",
+        fontSize: "11.5px", color: t.textMuted, lineHeight: 1.7, marginBottom: "14px",
       }}>{tech}</div>
       <h3 style={{
-        fontFamily: "'Space Grotesk', sans-serif",
-        fontSize: isMobile ? "18px" : "22px", fontWeight: 700, color: t.text,
-        margin: "0 0 16px 0",
+        fontFamily: "'IBM Plex Sans', sans-serif",
+        fontSize: isMobile ? "19px" : "21px", fontWeight: 600, color: t.text,
+        margin: "0 0 14px 0", letterSpacing: "-0.3px",
       }}>{title}</h3>
       <div style={{ flexGrow: 1 }}>
         {bullets.map((b, i) => (
           <p key={i} style={{
-            fontFamily: "'Space Grotesk', sans-serif",
-            fontSize: isMobile ? "13px" : "14px", color: t.textSecondary,
-            lineHeight: "1.7", margin: "0 0 8px 0",
+            fontFamily: "'IBM Plex Sans', sans-serif",
+            fontSize: isMobile ? "14px" : "15px", color: t.textSecondary,
+            lineHeight: 1.7, margin: "0 0 10px 0",
           }}>{b}</p>
         ))}
       </div>
@@ -983,26 +411,19 @@ const ProjectCard = ({ title, tech, bullets, icon, date, link, live }) => {
             aria-label={`${title} live demo`}
             style={{
               display: "inline-flex", alignItems: "center", gap: "8px",
-              fontFamily: "'JetBrains Mono', monospace",
-              fontSize: "11px", letterSpacing: "1.5px", textTransform: "uppercase",
+              fontFamily: "'IBM Plex Sans', sans-serif",
+              fontSize: "12px", letterSpacing: "0.5px",
               padding: "8px 14px", borderRadius: "8px",
               border: `1px solid ${t.accent}55`,
               background: `${t.accent}12`,
               color: t.accent,
               textDecoration: "none",
-              transition: "all 0.3s",
+              transition: "transform 0.25s ease, opacity 0.25s ease, color 0.2s, background-color 0.2s, border-color 0.2s",
             }}
             onMouseEnter={(e) => { e.currentTarget.style.background = `${t.accent}22`; e.currentTarget.style.borderColor = t.accent; }}
             onMouseLeave={(e) => { e.currentTarget.style.background = `${t.accent}12`; e.currentTarget.style.borderColor = `${t.accent}55`; }}
           >
-            <span style={{
-              width: "6px", height: "6px", borderRadius: "50%",
-              background: t.accent,
-              boxShadow: `0 0 ${hovered ? 10 : 5}px ${t.accent}`,
-              animation: motionOK ? "pulse 2s ease-in-out infinite" : "none",
-              flexShrink: 0,
-            }} />
-            live demo ↗
+            Live demo
           </a>
           <a
             href={link}
@@ -1011,44 +432,32 @@ const ProjectCard = ({ title, tech, bullets, icon, date, link, live }) => {
             aria-label={`${title} repository on GitHub`}
             style={{
               display: "inline-flex", alignItems: "center", gap: "8px",
-              fontFamily: "'JetBrains Mono', monospace",
-              fontSize: "11px", letterSpacing: "1.5px", textTransform: "uppercase",
+              fontFamily: "'IBM Plex Sans', sans-serif",
+              fontSize: "12px", letterSpacing: "0.5px",
               padding: "8px 14px", borderRadius: "8px",
               border: `1px solid ${t.border}`,
               background: t.surface,
               color: t.textSecondary,
               textDecoration: "none",
-              transition: "all 0.3s",
+              transition: "transform 0.25s ease, opacity 0.25s ease, color 0.2s, background-color 0.2s, border-color 0.2s",
             }}
             onMouseEnter={(e) => { e.currentTarget.style.color = t.text; e.currentTarget.style.borderColor = t.borderHover; }}
             onMouseLeave={(e) => { e.currentTarget.style.color = t.textSecondary; e.currentTarget.style.borderColor = t.border; }}
           >
-            <FaGithub style={{ fontSize: "14px" }} /> repo
+            <FaGithub style={{ fontSize: "14px" }} /> Source
           </a>
         </div>
       ) : link && (
         <div style={{
           display: "inline-flex", alignItems: "center", gap: "8px",
           marginTop: "16px",
-          fontFamily: "'JetBrains Mono', monospace",
-          fontSize: "11px", letterSpacing: "1.5px", textTransform: "uppercase",
-          color: hovered ? t.accent : t.textMuted,
+          fontFamily: "'IBM Plex Sans', sans-serif",
+          fontSize: "12px", letterSpacing: "0.5px",
+          color: hovered ? t.accent : t.textSecondary,
           transition: "color 0.3s",
         }}>
-          <span style={{
-            width: "6px", height: "6px", borderRadius: "50%",
-            background: t.accent,
-            boxShadow: `0 0 ${hovered ? 10 : 5}px ${t.accent}`,
-            animation: motionOK ? "pulse 2s ease-in-out infinite" : "none",
-            flexShrink: 0,
-          }} />
           <FaGithub style={{ fontSize: "14px" }} />
-          <span>// click for repo</span>
-          <span style={{
-            display: "inline-block",
-            transform: hovered ? "translateX(6px)" : "translateX(0)",
-            transition: "transform 0.35s cubic-bezier(0.16, 1, 0.3, 1)",
-          }}>→</span>
+          <span>View on GitHub</span>
         </div>
       )}
     </>
@@ -1062,11 +471,13 @@ const ProjectCard = ({ title, tech, bullets, icon, date, link, live }) => {
   };
 
   return link && !splitLinks ? (
-    <a href={link} target="_blank" rel="noopener noreferrer" aria-label={`${title} repository on GitHub`} style={cardStyle} {...events}>
+    <a href={link} target="_blank" rel="noopener noreferrer" aria-label={`${title} repository on GitHub`} className="lift flash-card" style={cardStyle} {...events}>
+      <span className="flash" aria-hidden="true" />
       {inner}
     </a>
   ) : (
-    <div style={cardStyle} {...events}>
+    <div className="flash-card" style={cardStyle} {...events}>
+      <span className="flash" aria-hidden="true" />
       {inner}
     </div>
   );
@@ -1083,7 +494,180 @@ const SIGNATURE_PATH = "M 32 100 C 34 76 36 46 42 25 C 47 46 58 78 70 100 C 74 7
 // drawing during its own slice of the write window.
 const SIGNATURE_STROKES = SIGNATURE_PATH.split(/(?=M )/).map((s) => s.trim()).filter(Boolean);
 
+// Splits a short heading into words that rise through a mask (the GSAP
+// reveal targets `className`). The heading keeps its full text as its
+// accessible name; the pieces are hidden from screen readers.
+const MaskedWords = ({ text, className }) => {
+  const words = String(text).split(" ");
+  return words.map((w, i) => (
+    <span key={i}>
+      <span aria-hidden="true" style={{
+        display: "inline-block", overflow: "hidden", verticalAlign: "top",
+        paddingBottom: "0.12em", marginBottom: "-0.12em",
+      }}>
+        <span className={className} style={{ display: "inline-block" }}>{w}</span>
+      </span>
+      {i < words.length - 1 ? " " : null}
+    </span>
+  ));
+};
+
+// The hero's ground: a field of faint mint terminal marks. One diagonal scan on
+// load, a slow drift, and the marks brighten and thicken around the pointer.
+// It keeps to the right of the headline so the text stays clean. Static when
+// motion is paused or reduced; stops when off screen or the tab is hidden.
+const ASCII_RAMP = " .:-=+*/#";
+const AsciiField = () => {
+  const { mode, motionOK } = useTheme();
+  const t = themes[mode];
+  const canvasRef = useRef(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return undefined;
+    const ctx = canvas.getContext("2d");
+    const hex = t.accent.replace("#", "");
+    const [cr, cg, cb] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    const STEPS = 24;
+    const fills = Array.from({ length: STEPS + 1 }, (_, i) => `rgba(${cr},${cg},${cb},${(i / STEPS).toFixed(3)})`);
+    const fine = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+
+    let w = 0, h = 0, cell = 14, cols = 0, rows = 0;
+    let raf = 0, running = false, visible = true, last = 0;
+    const ptr = { cx: -1e4, cy: -1e4, inside: false };
+    let ptrLevel = 0;
+    const t0 = performance.now();
+    const SCAN_MS = 1600;
+
+    const hash = (x, y) => {
+      let n = Math.imul(x, 374761393) + Math.imul(y, 668265263);
+      n = Math.imul(n ^ (n >>> 13), 1274126177);
+      return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+    };
+    const sm = (v) => v * v * (3 - 2 * v);
+    const noise = (x, y) => {
+      const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+      const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1);
+      const u = sm(xf), v = sm(yf);
+      return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+    };
+
+    const resize = () => {
+      const rect = canvas.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      w = rect.width; h = rect.height;
+      canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      cell = w < 640 ? 16 : 14;
+      cols = Math.ceil(w / cell); rows = Math.ceil(h / cell);
+      ctx.font = `${cell - 3}px 'JetBrains Mono', monospace`;
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    };
+
+    const draw = (now) => {
+      const live = motionOK;
+      const scan = live ? Math.min(1, (now - t0) / SCAN_MS) : 1;
+      const rect = canvas.getBoundingClientRect();
+      const px0 = ptr.cx - rect.left, py0 = ptr.cy - rect.top;
+      const inside = ptr.inside && px0 >= 0 && py0 >= 0 && px0 <= w && py0 <= h;
+      ptrLevel += ((inside ? 1 : 0) - ptrLevel) * 0.14;
+      const drift = live ? ((now - t0) / 1000) * 0.05 : 0;
+      const R = w < 640 ? 130 : 220;
+      const diag = cols + rows;
+      const wide = w >= 900;
+      ctx.clearRect(0, 0, w, h);
+      for (let y = 0; y < rows; y++) {
+        const cy = y * cell + cell / 2;
+        for (let x = 0; x < cols; x++) {
+          const cx = x * cell + cell / 2;
+          let v = noise(x * 0.085 + drift, y * 0.085 - drift * 0.6);
+          // Quiet behind the headline (left), fuller toward the right edge.
+          const side = wide
+            ? Math.min(1, Math.max(0.22, (cx / w - 0.2) * 1.6))
+            : Math.min(0.75, Math.max(0.1, (cx / w - 0.45) * 1.6));
+          let a = v > 0.5 ? (v - 0.5) * 1.05 * side : 0;
+          if (scan < 1) {
+            const d = (x + y) / diag;
+            const band = 1 - Math.min(1, Math.abs(d - (scan * 1.25 - 0.1)) / 0.05);
+            if (band > 0) { a = Math.max(a, band * 0.75); v = Math.max(v, 0.62 + band * 0.37); }
+          }
+          if (ptrLevel > 0.01) {
+            const dist = Math.hypot(cx - px0, cy - py0);
+            if (dist < R) {
+              const k = 1 - dist / R;
+              const kk = k * k * ptrLevel;
+              a = Math.max(a, kk * (wide && cx / w < 0.55 ? 0.45 : 0.9));
+              v = Math.min(0.999, v + kk * 0.7);
+            }
+          }
+          if (a < 0.025) continue;
+          const f = Math.min(0.999, Math.max(0, (v - 0.5) * 2));
+          ctx.fillStyle = fills[Math.min(STEPS, Math.round(a * STEPS))];
+          ctx.fillText(ASCII_RAMP[1 + Math.floor(f * (ASCII_RAMP.length - 1))], cx, cy);
+        }
+      }
+    };
+
+    const loop = (now) => {
+      raf = requestAnimationFrame(loop);
+      if (now - last < 33) return; // about 30 fps is plenty for a ground
+      last = now;
+      draw(now);
+    };
+    const startLoop = () => {
+      if (running || !motionOK || !visible || document.hidden) return;
+      running = true; raf = requestAnimationFrame(loop);
+    };
+    const stopLoop = () => { running = false; cancelAnimationFrame(raf); };
+
+    resize();
+    draw(performance.now());
+    startLoop();
+
+    const ro = new ResizeObserver(() => { resize(); draw(performance.now()); });
+    ro.observe(canvas);
+    const io = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      if (visible) startLoop(); else stopLoop();
+    });
+    io.observe(canvas);
+    const onVis = () => { if (document.hidden) stopLoop(); else startLoop(); };
+    document.addEventListener("visibilitychange", onVis);
+    const onMove = (e) => { ptr.cx = e.clientX; ptr.cy = e.clientY; ptr.inside = true; };
+    const onLeave = () => { ptr.inside = false; };
+    if (fine && motionOK) {
+      window.addEventListener("pointermove", onMove, { passive: true });
+      document.addEventListener("pointerleave", onLeave);
+      window.addEventListener("blur", onLeave);
+    }
+    if (document.fonts) document.fonts.load("12px 'JetBrains Mono'").then(() => { resize(); draw(performance.now()); });
+
+    return () => {
+      stopLoop(); ro.disconnect(); io.disconnect();
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("pointermove", onMove);
+      document.removeEventListener("pointerleave", onLeave);
+      window.removeEventListener("blur", onLeave);
+    };
+  }, [t.accent, motionOK]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      aria-hidden="true"
+      style={{
+        position: "absolute", inset: 0, width: "100%", height: "100%",
+        pointerEvents: "none", zIndex: 0,
+        maskImage: "linear-gradient(to bottom, #000 72%, transparent)",
+        WebkitMaskImage: "linear-gradient(to bottom, #000 72%, transparent)",
+      }}
+    />
+  );
+};
+
 const SIG_CYCLE = "7.4s";
+// The signature starts writing once the hero intro has landed.
+const SIG_DELAY = "1.5s";
 const SIG_WRITE_END = 0.649;  // 4.8s writing
 const SIG_HOLD_END = 0.919;   // then held to 6.8s, faded out by 7.4s
 
@@ -1102,7 +686,27 @@ const Signature = () => {
   }, []);
 
   const animated = motionOK && lengths !== null;
-  const width = isMobile ? 300 : 460;
+  const width = isMobile ? 280 : 520;
+  const svgRef = useRef(null);
+
+  // The pen tip (SVG time) and the ink (CSS animations) run on separate clocks
+  // that start at different moments. Once the ink has started, move the pen's
+  // clock to the ink's, so the tip stays on the end of the line.
+  useEffect(() => {
+    if (!animated) return undefined;
+    let cancelled = false;
+    const raf = requestAnimationFrame(() => {
+      const ink = pathRefs.current[0] && pathRefs.current[0].getAnimations
+        ? pathRefs.current[0].getAnimations()[0] : null;
+      if (!ink) return;
+      ink.ready.then(() => {
+        if (!cancelled && svgRef.current && ink.currentTime != null) {
+          svgRef.current.setCurrentTime(ink.currentTime / 1000);
+        }
+      });
+    });
+    return () => { cancelled = true; cancelAnimationFrame(raf); };
+  }, [animated]);
 
   // Constant pen speed: each stroke gets write-time in proportion to its length.
   const schedule = useMemo(() => {
@@ -1133,33 +737,27 @@ const Signature = () => {
       role="img"
       aria-label="Nishant Chaudhary, handwritten signature"
       style={{
-        display: "flex", justifyContent: "center",
-        padding: isMobile ? "0 16px 4px" : "0 24px 8px",
-        // The hero is 100vh with its content centred, so it leaves a tall empty
-        // band below the buttons. Pull the signature up into it, and draw the
-        // About section up to close the rest of the gap.
-        marginTop: isMobile ? "-7vh" : "-15vh",
-        marginBottom: isMobile ? "-2vh" : "-7vh",
+        // Sits in the hero, under the links. The viewBox starts a little left
+        // of the first stroke, so nudge it back onto the text's left edge.
+        display: "flex", justifyContent: "flex-start",
+        marginTop: isMobile ? "40px" : "56px",
+        marginLeft: isMobile ? "-4px" : "-10px",
         position: "relative", zIndex: 2,
       }}
     >
       <svg
+        ref={svgRef}
         viewBox="20 12 672 144"
         width={width}
         height={Math.round(width * (144 / 672))}
         fill="none"
         style={{
           overflow: "visible",
-          // Same teal bloom the cursor trail paints on the canvas.
-          filter: `drop-shadow(0 0 4px ${t.accent}cc) drop-shadow(0 0 13px ${t.accent}66) drop-shadow(0 0 28px ${t.accent2}33)`,
+          // A faint ink bleed, not a neon glow.
+          filter: "none",
         }}
       >
         <defs>
-          <linearGradient id="signatureStroke" x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stopColor={t.accent} />
-            <stop offset="65%" stopColor={t.accent} />
-            <stop offset="100%" stopColor={t.accent2} />
-          </linearGradient>
           {/* Unbroken copy of every stroke - the pen tip rides this. */}
           <path id="nishantSignatureGuide" d={SIGNATURE_PATH} fill="none" stroke="none" />
         </defs>
@@ -1168,7 +766,7 @@ const Signature = () => {
           style={{
             // Hidden for the single frame before the strokes have been measured.
             ...(motionOK && !animated ? { visibility: "hidden" } : null),
-            ...(animated ? { animation: `sigFade ${SIG_CYCLE} ease-in-out infinite` } : null),
+            ...(animated ? { animation: `sigFade ${SIG_CYCLE} ease-in-out ${SIG_DELAY} infinite backwards` } : null),
           }}
         >
           {SIGNATURE_STROKES.map((d, i) => (
@@ -1176,28 +774,28 @@ const Signature = () => {
               key={i}
               ref={(el) => { pathRefs.current[i] = el; }}
               d={d}
-              stroke="url(#signatureStroke)"
-              strokeWidth="5"
+              stroke={t.accent}
+              strokeWidth="4"
               strokeLinecap="round"
               strokeLinejoin="round"
               style={animated ? {
                 strokeDasharray: lengths[i],
                 // linear, to stay locked to the pen tip's constant-speed motion
-                animation: `sigDraw${i} ${SIG_CYCLE} linear infinite`,
+                animation: `sigDraw${i} ${SIG_CYCLE} linear ${SIG_DELAY} infinite backwards`,
               } : undefined}
             />
           ))}
         </g>
         {animated && (
-          <circle r="7" fill={t.accent} opacity="0">
+          <circle r="5" fill={t.accent} opacity="0">
             <animateMotion
-              dur={SIG_CYCLE} repeatCount="indefinite" calcMode="linear"
+              dur={SIG_CYCLE} begin={SIG_DELAY} repeatCount="indefinite" calcMode="linear"
               keyPoints="0;1;1" keyTimes={`0;${SIG_WRITE_END};1`}
             >
               <mpath href="#nishantSignatureGuide" />
             </animateMotion>
             <animate
-              attributeName="opacity" dur={SIG_CYCLE} repeatCount="indefinite"
+              attributeName="opacity" dur={SIG_CYCLE} begin={SIG_DELAY} repeatCount="indefinite"
               values="0;1;1;0;0"
               keyTimes={`0;0.015;${(SIG_WRITE_END - 0.03).toFixed(3)};${(SIG_WRITE_END + 0.01).toFixed(3)};1`}
             />
@@ -1242,7 +840,7 @@ const LogoMark = ({ onActivate }) => {
       onMouseLeave={leave}
       onFocus={enter}
       onBlur={leave}
-      aria-label="Nishant Chaudhary — back to top"
+      aria-label="Nishant Chaudhary, back to top"
       style={{
         background: "none", border: "none", padding: 0,
         cursor: "pointer", display: "inline-flex", alignItems: "center",
@@ -1315,21 +913,19 @@ const NavDot = ({ label, active, onClick }) => {
       }}
     >
       <div style={{
-        width: active ? "12px" : "8px",
-        height: active ? "12px" : "8px",
+        width: "12px", height: "12px",
         borderRadius: "50%",
         background: active ? t.accent : t.textMuted,
-        boxShadow: active ? `0 0 12px ${t.accent}` : "none",
-        transition: "all 0.3s",
+        transform: active ? "scale(1)" : "scale(0.67)",
+        transition: "transform 0.2s, background-color 0.2s",
       }} />
       <span style={{
         fontFamily: "'JetBrains Mono', monospace",
         fontSize: "11px",
         color: hovered || active ? t.accent : t.textMuted,
-        letterSpacing: "1.5px", textTransform: "uppercase",
         opacity: hovered || active ? 1 : 0,
         transform: hovered || active ? "translateX(0)" : "translateX(-10px)",
-        transition: "all 0.3s", whiteSpace: "nowrap",
+        transition: "opacity 0.2s, transform 0.2s, color 0.2s", whiteSpace: "nowrap",
       }}>{label}</span>
     </button>
   );
@@ -1353,20 +949,20 @@ const MobileMenuButton = ({ open, onClick }) => {
       <span style={{
         display: "block", width: "22px", height: "2px",
         background: t.text, borderRadius: "1px",
-        transition: "all 0.3s ease",
+        transition: "transform 0.25s ease, opacity 0.25s ease, color 0.2s, background-color 0.2s, border-color 0.2s",
         transform: open ? "rotate(45deg) translateY(0px)" : "none",
         position: open ? "absolute" : "relative",
       }} />
       <span style={{
         display: "block", width: "22px", height: "2px",
         background: t.text, borderRadius: "1px",
-        transition: "all 0.3s ease",
+        transition: "transform 0.25s ease, opacity 0.25s ease, color 0.2s, background-color 0.2s, border-color 0.2s",
         opacity: open ? 0 : 1,
       }} />
       <span style={{
         display: "block", width: "22px", height: "2px",
         background: t.text, borderRadius: "1px",
-        transition: "all 0.3s ease",
+        transition: "transform 0.25s ease, opacity 0.25s ease, color 0.2s, background-color 0.2s, border-color 0.2s",
         transform: open ? "rotate(-45deg) translateY(0px)" : "none",
         position: open ? "absolute" : "relative",
       }} />
@@ -1405,7 +1001,7 @@ const Kbd = ({ children, onClick, title }) => {
 };
 
 const CommandPalette = ({ open, onClose, actions }) => {
-  const { mode, motionOK } = useTheme();
+  const { mode } = useTheme();
   const t = themes[mode];
   const { isMobile } = useResponsive();
   const [query, setQuery] = useState("");
@@ -1467,7 +1063,6 @@ const CommandPalette = ({ open, onClose, actions }) => {
         backdropFilter: "blur(6px)",
         display: "flex", alignItems: "flex-start", justifyContent: "center",
         padding: isMobile ? "80px 16px 16px" : "15vh 16px 16px",
-        animation: motionOK ? "slideIn 0.2s ease" : "none",
       }}
       role="dialog" aria-modal="true" aria-label="Command palette"
     >
@@ -1479,7 +1074,7 @@ const CommandPalette = ({ open, onClose, actions }) => {
           border: `1px solid ${t.borderHover}`,
           borderRadius: "14px",
           overflow: "hidden",
-          boxShadow: `0 30px 90px rgba(0,0,0,0.5), 0 0 40px ${t.accent}10`,
+          boxShadow: "0 30px 90px rgba(0,0,0,0.5)",
         }}
       >
         <div style={{
@@ -1498,6 +1093,10 @@ const CommandPalette = ({ open, onClose, actions }) => {
             onKeyDown={handleKey}
             placeholder="Type a command or search..."
             aria-label="Search commands"
+            role="combobox"
+            aria-expanded="true"
+            aria-controls="palette-list"
+            aria-activedescendant={filtered[selected] ? `palette-opt-${filtered[selected].id}` : undefined}
             style={{
               flex: 1, background: "none", border: "none", outline: "none",
               fontFamily: "'JetBrains Mono', monospace",
@@ -1507,7 +1106,7 @@ const CommandPalette = ({ open, onClose, actions }) => {
           />
           <Kbd onClick={onClose} title="Close command palette">esc</Kbd>
         </div>
-        <div ref={listRef} style={{ maxHeight: "320px", overflowY: "auto", padding: "8px" }}>
+        <div ref={listRef} id="palette-list" role="listbox" aria-label="Commands" style={{ maxHeight: "320px", overflowY: "auto", padding: "8px" }}>
           {filtered.length === 0 && (
             <div style={{
               fontFamily: "'JetBrains Mono', monospace",
@@ -1518,6 +1117,9 @@ const CommandPalette = ({ open, onClose, actions }) => {
           {filtered.map((a, i) => (
             <div
               key={a.id}
+              id={`palette-opt-${a.id}`}
+              role="option"
+              aria-selected={i === selected}
               onClick={() => run(a)}
               onMouseEnter={() => setSelected(i)}
               style={{
@@ -1534,7 +1136,7 @@ const CommandPalette = ({ open, onClose, actions }) => {
                 fontSize: "13px", display: "flex", alignItems: "center", width: "16px",
               }}>{a.icon}</span>
               <span style={{
-                fontFamily: "'Space Grotesk', sans-serif",
+                fontFamily: "'IBM Plex Sans', sans-serif",
                 fontSize: "14px",
                 color: i === selected ? t.text : t.textSecondary,
                 flex: 1,
@@ -1542,8 +1144,7 @@ const CommandPalette = ({ open, onClose, actions }) => {
               {a.hint && (
                 <span style={{
                   fontFamily: "'JetBrains Mono', monospace",
-                  fontSize: "10px", color: t.textMuted,
-                  letterSpacing: "1px", textTransform: "uppercase",
+                  fontSize: "11px", color: t.textMuted,
                 }}>{a.hint}</span>
               )}
             </div>
@@ -1865,7 +1466,7 @@ const Terminal = ({ open, onClose, scrollTo, toggleTheme, toggleMotion }) => {
         background: mode === "dark" ? "rgba(6,6,10,0.96)" : "rgba(20,20,30,0.97)",
         border: `1px solid ${t.accent}30`,
         borderRadius: "12px",
-        boxShadow: `0 30px 80px rgba(0,0,0,0.6), 0 0 40px ${t.accent}12`,
+        boxShadow: "0 30px 80px rgba(0,0,0,0.6)",
         backdropFilter: "blur(16px)",
         zIndex: 290,
         display: "flex", flexDirection: "column",
@@ -1883,7 +1484,7 @@ const Terminal = ({ open, onClose, scrollTo, toggleTheme, toggleMotion }) => {
           <span key={c} style={{ width: "10px", height: "10px", borderRadius: "50%", background: c }} />
         ))}
         <span style={{
-          fontFamily: "'JetBrains Mono', monospace",
+          fontFamily: "'IBM Plex Sans', sans-serif",
           fontSize: "11px", color: "rgba(255,255,255,0.5)",
           marginLeft: "8px", flex: 1,
         }}>nishant@portfolio: ~</span>
@@ -1893,11 +1494,11 @@ const Terminal = ({ open, onClose, scrollTo, toggleTheme, toggleMotion }) => {
           style={{
             background: "none", border: "none", cursor: "pointer",
             color: "rgba(255,255,255,0.5)", fontSize: "14px",
-            fontFamily: "'JetBrains Mono', monospace", padding: "2px 6px",
+            fontFamily: "'IBM Plex Sans', sans-serif", padding: "2px 6px",
           }}
         >✕</button>
       </div>
-      <div ref={bodyRef} style={{ flex: 1, overflowY: "auto", padding: "14px 16px" }}>
+      <div ref={bodyRef} data-lenis-prevent style={{ flex: 1, overflowY: "auto", padding: "14px 16px" }}>
         {lines.map((l, i) => {
           if (l.type === "wave") {
             return <AsciiGreeting key={`wave-${i}`} motionOK={motionOK} />;
@@ -1914,7 +1515,7 @@ const Terminal = ({ open, onClose, scrollTo, toggleTheme, toggleMotion }) => {
 
           return (
             <div key={i} style={{
-              fontFamily: "'JetBrains Mono', monospace",
+              fontFamily: "'IBM Plex Sans', sans-serif",
               fontSize: "12px", lineHeight: 1.8,
               whiteSpace: "pre-wrap", wordBreak: "break-word",
               color: lineColor,
@@ -1930,7 +1531,7 @@ const Terminal = ({ open, onClose, scrollTo, toggleTheme, toggleMotion }) => {
         borderTop: "1px solid rgba(255,255,255,0.08)",
       }}>
         <span style={{
-          fontFamily: "'JetBrains Mono', monospace",
+          fontFamily: "'IBM Plex Sans', sans-serif",
           color: "#00ffc8", fontSize: "13px",
         }}>❯</span>
         <input
@@ -1944,7 +1545,7 @@ const Terminal = ({ open, onClose, scrollTo, toggleTheme, toggleMotion }) => {
           style={{
             flex: 1, background: "none", border: "none", outline: "none",
             fontFamily: "'JetBrains Mono', monospace",
-            fontSize: "13px", color: "#fff",
+            fontSize: "13px", color: "#e9f0ee",
             caretColor: "#00ffc8",
           }}
         />
@@ -1957,7 +1558,6 @@ export default function Portfolio() {
   const [mode, setMode] = useState("dark");
   const [activeSection, setActiveSection] = useState("hero");
   const [scrollY, setScrollY] = useState(0);
-  const [loaded, setLoaded] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [terminalOpen, setTerminalOpen] = useState(false);
@@ -1968,9 +1568,13 @@ export default function Portfolio() {
     if (saved === "off") return false;
     return !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   });
-  const { isMobile, isTablet, isDesktop, width } = useResponsive();
+  const { isMobile, isTablet, compactNav, width } = useResponsive();
 
-  const toggle = useCallback(() => setMode(m => m === "dark" ? "light" : "dark"), []);
+  const toggle = useCallback(() => {
+    const flip = () => setMode(m => m === "dark" ? "light" : "dark");
+    if (!motionOK || !document.startViewTransition) { flip(); return; }
+    document.startViewTransition(() => flushSync(flip));
+  }, [motionOK]);
   const toggleMotion = useCallback(() => {
     setMotionOK(m => {
       localStorage.setItem("motion", m ? "off" : "on");
@@ -1978,6 +1582,24 @@ export default function Portfolio() {
     });
   }, []);
   const t = themes[mode];
+
+  // Smooth wheel and trackpad scrolling. Off entirely when motion is paused or
+  // the OS asks for reduced motion, so scrolling is then plain and native.
+  const lenisRef = useRef(null);
+  useEffect(() => {
+    if (!motionOK) return;
+    const lenis = new Lenis({ lerp: 0.12 });
+    lenisRef.current = lenis;
+    lenis.on("scroll", ScrollTrigger.update);
+    const tick = (time) => lenis.raf(time * 1000);
+    gsap.ticker.add(tick);
+    gsap.ticker.lagSmoothing(0);
+    return () => {
+      gsap.ticker.remove(tick);
+      lenis.destroy();
+      lenisRef.current = null;
+    };
+  }, [motionOK]);
 
   useEffect(() => {
     const onKeyDown = (e) => {
@@ -2003,13 +1625,110 @@ export default function Portfolio() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  // One GSAP context for the page's motion. Reverted (everything back to its
+  // final, readable state) whenever motion is paused or reduced.
+  const pageRef = useRef(null);
+  useGSAP(() => {
+    if (!motionOK) return;
+    const q = gsap.utils.selector(pageRef);
+
+    // Hero: the name rises through its mask, then the sentence and actions.
+    // Explicit end values everywhere: several of these elements carry their own
+    // CSS transitions, and reading their "current" value mid-transition (after a
+    // revert) would freeze them half-hidden.
+    const done = { clearProps: "transform,opacity,visibility" };
+    if (window.scrollY < window.innerHeight * 0.5) gsap.timeline({ defaults: { ease: "expo.out" } })
+      .fromTo(q("header"), { y: -14, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: 0.9, ease: "power3.out", ...done }, 0.1)
+      .fromTo(q(".hero-line"), { yPercent: 118 }, { yPercent: 0, duration: 1.15, stagger: 0.1 }, 0.15)
+      .fromTo(q(".hero-intro"), { y: 20, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: 0.9, ease: "power3.out", ...done }, 0.6)
+      .fromTo(q(".hero-actions > a"), { y: 14, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: 0.7, stagger: 0.06, ease: "power3.out", ...done }, 0.78);
+
+    // Section headings: words rise through a mask, once.
+    q(".sh").forEach((h) => {
+      gsap.fromTo(h.querySelectorAll(".sh-word"), { yPercent: 115 }, {
+        yPercent: 0, duration: 0.9, ease: "power3.out", stagger: 0.05,
+        scrollTrigger: { trigger: h, start: "top 86%", once: true },
+      });
+    });
+
+    // The achievement headline reads itself in as you scroll.
+    q(".ach-head").forEach((head) => {
+      gsap.fromTo(head.querySelectorAll(".ach-word"),
+        { opacity: 0.14, filter: "blur(6px)", y: "0.14em" },
+        {
+          opacity: 1, filter: "blur(0px)", y: 0, ease: "none", stagger: 0.12,
+          scrollTrigger: { trigger: head, start: "top 88%", end: "top 40%", scrub: 0.6 },
+        });
+    });
+
+    // Experience: a rail that fills as you read down the roles.
+    q(".xp-list").forEach((list) => {
+      gsap.fromTo(list.querySelector(".xp-fill"), { scaleY: 0 }, {
+        scaleY: 1, ease: "none",
+        scrollTrigger: { trigger: list, start: "top 62%", end: "bottom 62%", scrub: true },
+      });
+      list.querySelectorAll(".xp-row").forEach((row) => {
+        ScrollTrigger.create({
+          trigger: row, start: "top+=40 62%",
+          onEnter: () => row.classList.add("is-reached"),
+          onLeaveBack: () => row.classList.remove("is-reached"),
+        });
+      });
+    });
+
+    // Skills: each group's chips settle in one after another.
+    q(".chip-group").forEach((g) => {
+      gsap.fromTo(g.children, { y: 14, autoAlpha: 0 }, {
+        y: 0, autoAlpha: 1, duration: 0.55, ease: "power2.out", stagger: 0.025,
+        clearProps: "transform,opacity,visibility",
+        scrollTrigger: { trigger: g, start: "top 88%", once: true },
+      });
+    });
+
+    if (document.fonts) document.fonts.ready.then(() => ScrollTrigger.refresh());
+  }, { scope: pageRef, dependencies: [motionOK], revertOnUpdate: true });
+
+  // Project cards: one pointer lights the nearest cards and their borders.
+  useEffect(() => {
+    if (!motionOK || !window.matchMedia("(hover: hover) and (pointer: fine)").matches) return undefined;
+    const grid = pageRef.current;
+    if (!grid) return undefined;
+    const R = 260;
+    let raf = 0, px = -1e4, py = -1e4;
+    const update = () => {
+      raf = 0;
+      grid.querySelectorAll(".flash-card").forEach((card) => {
+        const r = card.getBoundingClientRect();
+        const x = px - r.left, y = py - r.top;
+        const dx = Math.max(0, -x, x - r.width), dy = Math.max(0, -y, y - r.height);
+        card.style.setProperty("--fx", `${x}px`);
+        card.style.setProperty("--fy", `${y}px`);
+        card.style.setProperty("--fo", Math.hypot(dx, dy) < R ? "1" : "0");
+      });
+    };
+    const schedule = () => { if (!raf) raf = requestAnimationFrame(update); };
+    const onMove = (e) => { px = e.clientX; py = e.clientY; schedule(); };
+    const onLeave = () => { px = -1e4; py = -1e4; schedule(); };
+    window.addEventListener("pointermove", onMove, { passive: true });
+    window.addEventListener("scroll", schedule, { passive: true });
+    document.addEventListener("pointerleave", onLeave);
+    window.addEventListener("blur", onLeave);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("scroll", schedule);
+      document.removeEventListener("pointerleave", onLeave);
+      window.removeEventListener("blur", onLeave);
+      grid.querySelectorAll(".flash-card").forEach((c) => c.style.setProperty("--fo", "0"));
+    };
+  }, [motionOK]);
+
   const sections = ["hero", "about", "experience", "achievement", "projects", "skills", "education", "contact"];
 
   const sectionPx = isMobile ? "20px" : isTablet ? "32px" : "48px";
-  const sectionPy = isMobile ? "80px" : "120px";
+  const sectionPy = isMobile ? "72px" : "112px";
 
   useEffect(() => {
-    setTimeout(() => setLoaded(true), 300);
 
     const onScroll = () => {
       setScrollY(window.scrollY);
@@ -2026,13 +1745,15 @@ export default function Portfolio() {
   }, []);
 
   const scrollTo = (id) => {
-    document.getElementById(id)?.scrollIntoView({ behavior: motionOK ? "smooth" : "auto" });
+    const el = document.getElementById(id);
+    if (lenisRef.current && el) lenisRef.current.scrollTo(el);
+    else el?.scrollIntoView({ behavior: "auto" });
     setMobileMenuOpen(false);
   };
 
   const skillCategories = [
     {
-      title: "LANGUAGES & FRAMEWORKS",
+      title: "Languages & frameworks",
       skills: [
         { name: "Java / Spring Boot", color: "#00ffc8" },
         { name: "Python", color: "#7850ff" },
@@ -2054,7 +1775,7 @@ export default function Portfolio() {
       ],
     },
     {
-      title: "CLOUD & TECHNOLOGIES",
+      title: "Cloud & technologies",
       skills: [
         { name: "AWS (Bedrock, SageMaker, Lambda, EC2, S3)", color: "#FF9900" },
         { name: "Google Cloud Platform", color: "#4285f4" },
@@ -2087,7 +1808,7 @@ export default function Portfolio() {
       ],
     },
     {
-      title: "TOOLS & PLATFORMS",
+      title: "Tools & platforms",
       skills: [
         { name: "Git", color: "#f05032" },
         { name: "CI/CD (Jenkins, GitLab, GitHub Actions)", color: "#00ffc8" },
@@ -2114,6 +1835,31 @@ export default function Portfolio() {
   const LINKEDIN_URL = "https://www.linkedin.com/in/nishant-nishcodes/";
   const GITHUB_URL = "https://github.com/Nishant2306";
 
+  // One filled button per screen; everything else is a quiet outline.
+  const primaryButton = {
+    fontFamily: "'IBM Plex Sans', sans-serif",
+    fontSize: "15px", fontWeight: 600,
+    padding: isMobile ? "12px 20px" : "13px 24px",
+    borderRadius: "8px",
+    background: t.accent, color: mode === "dark" ? "#080f0d" : "#f1f7f5",
+    textDecoration: "none", transition: "opacity 0.2s, transform 160ms var(--ease-out)",
+    display: "inline-flex", alignItems: "center", gap: "10px",
+  };
+  const quietButton = {
+    fontFamily: "'IBM Plex Sans', sans-serif",
+    fontSize: "15px", fontWeight: 500,
+    padding: isMobile ? "12px 18px" : "13px 22px",
+    borderRadius: "8px",
+    border: `1px solid ${t.border}`, background: "transparent",
+    color: t.textSecondary,
+    textDecoration: "none", transition: "color 0.2s, border-color 0.2s, transform 160ms var(--ease-out)",
+    display: "inline-flex", alignItems: "center", gap: "10px",
+  };
+  const hoverQuiet = {
+    onMouseEnter: (e) => { e.currentTarget.style.color = t.text; e.currentTarget.style.borderColor = t.borderHover; },
+    onMouseLeave: (e) => { e.currentTarget.style.color = t.textSecondary; e.currentTarget.style.borderColor = t.border; },
+  };
+
   const navItems = ['About', 'Experience', 'Achievement', 'Projects', 'Skills', 'Education', 'Contact'];
 
   const paletteActions = [
@@ -2135,22 +1881,26 @@ export default function Portfolio() {
 
   return (
     <ThemeContext.Provider value={{ mode, toggle, motionOK, toggleMotion }}>
-      <div style={{
+      <div ref={pageRef} style={{
         background: t.bg,
         color: t.text,
         minHeight: "100vh",
         position: "relative",
-        overflowX: "hidden",
+        overflowX: "clip",
         transition: "background 0.6s ease, color 0.6s ease",
       }}>
-        <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@300;400;500;700&family=Syne:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+        <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@300;400;500;700&family=Syne:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
         <style>{`
-          @keyframes blink { 50% { border-color: transparent; } }
-          @keyframes float { 0%, 100% { transform: translateY(0px); } 50% { transform: translateY(-12px); } }
-          @keyframes pulse { 0%, 100% { opacity: 0.4; } 50% { opacity: 1; } }
-          @keyframes gridShift { 0% { background-position: 0 0; } 100% { background-position: 60px 60px; } }
-          @keyframes rocketPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.1); } }
-          @keyframes slideIn { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: translateY(0); } }
+          :root {
+            --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+            --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+          }
+          @keyframes menuFade { from { opacity: 0; } to { opacity: 1; } }
+          @keyframes menuItemIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+          ::view-transition-old(root), ::view-transition-new(root) {
+            animation-duration: 250ms;
+            animation-timing-function: var(--ease-out);
+          }
           @keyframes logoDraw {
             from { stroke-dashoffset: var(--logo-len); }
             to   { stroke-dashoffset: 0; }
@@ -2163,30 +1913,44 @@ export default function Portfolio() {
             0%, ${(SIG_HOLD_END * 100).toFixed(1)}% { opacity: 1; }
             100% { opacity: 0; }
           }
-          @keyframes ctrlKBreathe {
-            0%, 100% { box-shadow: 0 0 0 0 ${t.accent}00; border-color: ${t.border}; color: ${t.textSecondary}; }
-            50% { box-shadow: 0 0 14px 1px ${t.accent}38; border-color: ${t.accent}70; color: ${t.accent}; }
-          }
           ::selection { background: ${t.selection}; color: ${t.text}; }
-          * { scrollbar-width: thin; scrollbar-color: ${t.accent}50 ${t.bg}; box-sizing: border-box; }
+          * { scrollbar-width: thin; scrollbar-color: ${t.borderHover} ${t.bg}; box-sizing: border-box; }
           *::-webkit-scrollbar { width: 8px; }
           *::-webkit-scrollbar-track { background: ${mode === "dark" ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.03)"}; border-radius: 4px; }
-          *::-webkit-scrollbar-thumb { background: linear-gradient(180deg, ${t.accent}60, ${t.accent2}60); border-radius: 4px; border: 1px solid ${t.accent}15; transition: background 0.3s; }
-          *::-webkit-scrollbar-thumb:hover { background: linear-gradient(180deg, ${t.accent}90, ${t.accent2}90); box-shadow: 0 0 8px ${t.accent}40; }
-          *::-webkit-scrollbar-thumb:active { background: linear-gradient(180deg, ${t.accent}, ${t.accent2}); }
-          html { scroll-behavior: ${motionOK ? "smooth" : "auto"}; }
+          *::-webkit-scrollbar-thumb { background: ${t.borderHover}; border-radius: 4px; }
+          *::-webkit-scrollbar-thumb:hover { background: ${t.accent}80; }
+          html { scroll-behavior: auto; }
+          html, body { background: ${t.bg}; }
+          ${motionOK ? `
+          .press:active { transform: scale(0.97); }
+          @media (hover: hover) and (pointer: fine) {
+            .lift:hover { transform: translateY(-2px); }
+          }
+          .lift:active { transform: translateY(0) scale(0.99); }
+          .xp-dot { transition: background-color 300ms var(--ease-out), border-color 300ms var(--ease-out), transform 300ms var(--ease-out); }
+          .xp-row.is-reached .xp-dot { background: ${t.accent} !important; border-color: ${t.accent} !important; transform: scale(1.2); }
+          ` : `
+          .xp-dot { background: ${t.accent} !important; border-color: ${t.accent} !important; }
+          `}
+          .flash {
+            position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: -1;
+            opacity: var(--fo, 0); transition: opacity 240ms var(--ease-out);
+            background: radial-gradient(300px circle at var(--fx, -999px) var(--fy, -999px), ${t.accent}1c, transparent 70%);
+          }
+          .flash::after {
+            content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1.5px;
+            background: radial-gradient(300px circle at var(--fx, -999px) var(--fy, -999px), ${t.accent}, ${t.accent}55 40%, transparent 72%);
+            -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+            -webkit-mask-composite: xor;
+            mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+          }
+          @media (forced-colors: active) { .flash { display: none; } }
           a:focus-visible, button:focus-visible, input:focus-visible {
             outline: 2px solid ${t.accent};
             outline-offset: 3px;
             border-radius: 4px;
           }
         `}</style>
-        <InteractiveBackground />
-        <div style={{
-          position: "fixed", top: 0, left: 0, right: 0, bottom: 0,
-          pointerEvents: "none", zIndex: 1,
-          background: `repeating-linear-gradient(0deg, transparent, transparent 2px, ${t.scanline} 2px, ${t.scanline} 4px)`,
-        }} />
         <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} actions={paletteActions} />
         <Terminal
           open={terminalOpen}
@@ -2197,7 +1961,7 @@ export default function Portfolio() {
         />
         <button
           onClick={toggleMotion}
-          aria-label={motionOK ? "Pause background animations" : "Play background animations"}
+          aria-label={motionOK ? "Pause animations" : "Play animations"}
           title={motionOK ? "Pause animations" : "Play animations"}
           style={{
             position: "fixed",
@@ -2213,14 +1977,14 @@ export default function Portfolio() {
             cursor: "pointer",
             display: "flex", alignItems: "center", justifyContent: "center",
             fontSize: "11px",
-            transition: "all 0.3s",
+            transition: "transform 0.25s ease, opacity 0.25s ease, color 0.2s, background-color 0.2s, border-color 0.2s",
           }}
           onMouseEnter={(e) => { e.currentTarget.style.color = t.accent; e.currentTarget.style.borderColor = `${t.accent}60`; }}
           onMouseLeave={(e) => { e.currentTarget.style.color = t.textSecondary; e.currentTarget.style.borderColor = t.border; }}
         >
           {motionOK ? <FaPause /> : <FaPlay style={{ marginLeft: "2px" }} />}
         </button>
-        {isDesktop && (
+        {width >= 1360 && (
           <nav style={{
             position: "fixed", right: "32px", top: "50%",
             transform: "translateY(-50%)", zIndex: 100,
@@ -2239,8 +2003,8 @@ export default function Portfolio() {
         <div style={{
           position: "fixed", top: 0, left: 0, height: "2px",
           width: `${Math.min(100, (scrollY / Math.max(1, (typeof document !== "undefined" ? document.documentElement.scrollHeight : 1) - (typeof window !== "undefined" ? window.innerHeight : 0))) * 100)}%`,
-          background: `linear-gradient(90deg, ${t.accent}, ${t.accent2})`,
-          boxShadow: `0 0 10px ${t.accent}80`,
+          background: t.accent,
+          opacity: 0.7,
           zIndex: 200,
           pointerEvents: "none",
         }} />
@@ -2257,25 +2021,27 @@ export default function Portfolio() {
           background: t.navBg,
           backdropFilter: 'blur(20px)',
           borderBottom: '1px solid ' + t.border,
-          transition: 'all 0.4s',
+          transition: 'background-color 0.4s, border-color 0.4s',
         }}
         >
           <LogoMark onActivate={() => scrollTo("hero")} />
-          {!isMobile && (
+          {!compactNav && (
             <div style={{ display: "flex", gap: isTablet ? "20px" : "32px", alignItems: "center" }}>
               {navItems.map(s => (
-                <button
+                <a
                   key={s}
-                  onClick={() => scrollTo(s.toLowerCase())}
+                  href={`#${s.toLowerCase()}`}
+                  onClick={(e) => { e.preventDefault(); scrollTo(s.toLowerCase()); }}
                   style={{
-                    fontFamily: "'JetBrains Mono', monospace",
-                    fontSize: "12px", letterSpacing: "1.5px", textTransform: "uppercase",
-                    color: t.textHeader, cursor: "pointer", transition: "color 0.3s",
+                    fontFamily: "'IBM Plex Sans', sans-serif",
+                    fontSize: "14px", letterSpacing: "0",
+                    color: t.textSecondary, cursor: "pointer", transition: "color 0.2s",
                     background: "none", border: "none", padding: 0,
+                    textDecoration: "none",
                   }}
-                  onMouseEnter={e => e.target.style.color = t.accent}
-                  onMouseLeave={e => e.target.style.color = t.textHeader}
-                >{s}</button>
+                  onMouseEnter={e => e.target.style.color = t.text}
+                  onMouseLeave={e => e.target.style.color = t.textSecondary}
+                >{s}</a>
               ))}
               <button
                 onClick={() => setPaletteOpen(true)}
@@ -2289,261 +2055,133 @@ export default function Portfolio() {
                   borderRadius: "6px",
                   padding: "5px 10px",
                   cursor: "pointer",
-                  transition: "all 0.3s",
+                  transition: "color 0.2s, border-color 0.2s",
                   display: "inline-flex", alignItems: "center", gap: "6px",
-                  // Draws a slow, low-key eye toward the palette shortcut.
-                  animation: motionOK ? "ctrlKBreathe 3.6s ease-in-out infinite" : "none",
                 }}
                 onMouseEnter={e => {
-                  e.currentTarget.style.animation = "none";
                   e.currentTarget.style.color = t.accent;
                   e.currentTarget.style.borderColor = `${t.accent}60`;
-                  e.currentTarget.style.boxShadow = `0 0 14px 1px ${t.accent}38`;
                 }}
                 onMouseLeave={e => {
                   e.currentTarget.style.color = t.textSecondary;
                   e.currentTarget.style.borderColor = t.border;
-                  e.currentTarget.style.boxShadow = "none";
-                  e.currentTarget.style.animation = motionOK ? "ctrlKBreathe 3.6s ease-in-out infinite" : "none";
                 }}
               >CTRL K</button>
             </div>
           )}
-          {isMobile && (
+          {compactNav && (
             <MobileMenuButton open={mobileMenuOpen} onClick={() => setMobileMenuOpen(!mobileMenuOpen)} />
           )}
         </header>
-        {isMobile && mobileMenuOpen && (
+        {compactNav && mobileMenuOpen && (
           <div style={{
             position: "fixed", inset: 0, zIndex: 140,
-            background: mode === "dark" ? "rgba(9,9,11,0.95)" : "rgba(245,245,240,0.95)",
+            background: mode === "dark" ? "rgba(8,15,13,0.95)" : "rgba(241,247,245,0.95)",
             backdropFilter: "blur(20px)",
             display: "flex", flexDirection: "column",
             alignItems: "center", justifyContent: "center", gap: "32px",
-            animation: "slideIn 0.3s ease",
+            animation: motionOK ? "menuFade 200ms var(--ease-out)" : "none",
           }}>
             {navItems.map((s, i) => (
-              <button
+              <a
                 key={s}
-                onClick={() => scrollTo(s.toLowerCase())}
+                href={`#${s.toLowerCase()}`}
+                onClick={(e) => { e.preventDefault(); scrollTo(s.toLowerCase()); }}
                 style={{
                   fontFamily: "'Syne', sans-serif",
                   fontSize: "28px", fontWeight: 600,
                   color: t.text, cursor: "pointer",
-                  transition: "color 0.3s",
+                  transition: "color 0.2s",
                   background: "none", border: "none", padding: 0,
                   opacity: motionOK ? 0 : 1,
-                  animation: motionOK ? `slideIn 0.4s ease ${i * 0.08}s forwards` : "none",
+                  animation: motionOK ? `menuItemIn 260ms var(--ease-out) ${40 + i * 40}ms forwards` : "none",
+                  textDecoration: "none",
                 }}
-              >{s}</button>
+              >{s}</a>
             ))}
           </div>
         )}
 
         <section id="hero" style={{
-          minHeight: "100vh", display: "flex", alignItems: "center",
-          justifyContent: "center", position: "relative", padding: `0 ${sectionPx}`,
+          minHeight: isMobile ? "auto" : "100vh",
+          display: "flex", alignItems: "center",
+          position: "relative", zIndex: 2,
         }}>
+          <AsciiField />
           <div style={{
-            position: "absolute", inset: 0,
-            backgroundImage: `linear-gradient(${t.accent}08 1px, transparent 1px), linear-gradient(90deg, ${t.accent}08 1px, transparent 1px)`,
-            backgroundSize: isMobile ? "40px 40px" : "60px 60px",
-            animation: motionOK ? "gridShift 20s linear infinite" : "none",
-            maskImage: "radial-gradient(ellipse at center, black 30%, transparent 70%)",
-            WebkitMaskImage: "radial-gradient(ellipse at center, black 30%, transparent 70%)",
-          }} />
-
-          <div style={{ textAlign: "center", maxWidth: "900px", position: "relative", zIndex: 2 }}>
-            <div style={{
-              opacity: loaded ? 1 : 0,
-              transform: loaded ? "translateY(0)" : "translateY(30px)",
-              transition: "all 1s cubic-bezier(0.16, 1, 0.3, 1) 0.2s",
-            }}>
-              <div style={{
-                fontFamily: "'JetBrains Mono', monospace",
-                fontSize: isMobile ? "11px" : "13px", color: t.accent,
-                letterSpacing: isMobile ? "2px" : "4px", textTransform: "uppercase", marginBottom: "24px",
-              }}>&lt; Hello World /&gt;</div>
-            </div>
-
-            <div style={{
-              opacity: loaded ? 1 : 0,
-              transform: loaded ? "translateY(0)" : "translateY(30px)",
-              transition: "all 1s cubic-bezier(0.16, 1, 0.3, 1) 0.5s",
-            }}>
-              <h1 style={{
-                fontFamily: "'Syne', sans-serif",
-                fontSize: isMobile ? "" : "clamp(48px, 7vw, 88px)",
-                fontWeight: 800,
-                lineHeight: 1.05, margin: "0 0 24px 0",
-                letterSpacing: isMobile ? "-1px" : "-2px",
-              }}>
-                <GlitchText text="Nishant" /><br />
-                <span style={{
-                  background: `linear-gradient(135deg, ${t.accent}, ${t.accent2})`,
-                  WebkitBackgroundClip: "text",
-                  WebkitTextFillColor: "transparent",
-                  display: "inline-block",
-                  padding: isMobile ? "0 14px" : 0,
-                }}>Chaudhary</span>
-              </h1>
-            </div>
-
-            <div style={{
-              opacity: loaded ? 1 : 0,
-              transform: loaded ? "translateY(0)" : "translateY(30px)",
-              transition: "all 1s cubic-bezier(0.16, 1, 0.3, 1) 0.8s",
-            }}>
-              <div style={{
-                fontFamily: "'Space Grotesk', sans-serif",
-                fontSize: isMobile ? "16px" : "20px", color: t.textSecondary,
-                marginBottom: "16px", fontWeight: 300,
-                minHeight: isMobile ? "28px" : "32px",
-              }}>
-                <TypeWriter texts={[
-                  "Former Forward Deployed AI Engineer Intern @ ORIX",
-                  "Full-Stack Software Engineer",
-                  "Cloud & AI Enthusiast",
-                  "MS CS @ Indiana University",
-                  "Former Software Engineer @ Nomura",
-                  "AR/VR Developer",
-                ]} />
-              </div>
-            </div>
-
-            <div style={{
-              opacity: loaded ? 1 : 0,
-              transform: loaded ? "translateY(0)" : "translateY(30px)",
-              transition: "all 1s cubic-bezier(0.16, 1, 0.3, 1) 1.1s",
-              display: "flex", gap: "12px", justifyContent: "center", marginTop: "40px",
-              flexWrap: "wrap",
-            }}>
-              <a href="mailto:nishantchaudhary0512@gmail.com" style={{
-                fontFamily: "'JetBrains Mono', monospace",
-                fontSize: isMobile ? "12px" : "13px",
-                padding: isMobile ? "12px 24px" : "14px 32px",
-                borderRadius: "8px", border: "none",
-                background: `linear-gradient(135deg, ${t.accent}, ${mode === "dark" ? "#00d4a0" : "#00b38a"})`,
-                color: mode === "dark" ? "#09090b" : "#fff",
-                fontWeight: 600, letterSpacing: "1px", textTransform: "uppercase",
-                cursor: "pointer", textDecoration: "none", transition: "all 0.3s",
-                boxShadow: `0 0 30px ${t.accent}30`,
-                display: "inline-flex", alignItems: "center", gap: "8px",
-              }}><FaPaperPlane style={{ fontSize: "14px" }} /> Get in Touch</a>
-              <a href={LINKEDIN_URL} target="_blank" rel="noopener noreferrer" style={{
-                fontFamily: "'JetBrains Mono', monospace",
-                fontSize: isMobile ? "12px" : "13px",
-                padding: isMobile ? "12px 24px" : "14px 32px",
-                borderRadius: "8px",
-                border: `1px solid ${t.borderHover}`,
-                background: t.surface, color: t.textSecondary,
-                letterSpacing: "1px", textTransform: "uppercase",
-                cursor: "pointer", textDecoration: "none", transition: "all 0.3s",
-                display: "inline-flex", alignItems: "center", gap: "8px",
-              }}><FaLinkedinIn style={{ fontSize: "14px" }} /> LinkedIn ↗</a>
-              <a
-                href={RESUME_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                
-                style={{
-                  fontFamily: "'JetBrains Mono', monospace",
-                  fontSize: isMobile ? "12px" : "13px",
-                  padding: isMobile ? "12px 24px" : "14px 32px",
-                  borderRadius: "8px",
-                  border: `1px solid ${t.borderHover}`,
-                  background: t.surface,
-                  color: t.textSecondary,
-                  letterSpacing: "1px",
-                  textTransform: "uppercase",
-                  cursor: "pointer",
-                  textDecoration: "none",
-                  transition: "all 0.3s",
-                  display: "inline-flex", alignItems: "center", gap: "8px",
-                }}
-              >
-                <FaFileAlt style={{ fontSize: "14px" }} /> Resume ↗
-              </a>
-              <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer" style={{
-                fontFamily: "'JetBrains Mono', monospace",
-                fontSize: isMobile ? "12px" : "13px",
-                padding: isMobile ? "12px 24px" : "14px 32px",
-                borderRadius: "8px",
-                border: `1px solid ${t.borderHover}`,
-                background: t.surface, color: t.textSecondary,
-                letterSpacing: "1px", textTransform: "uppercase",
-                cursor: "pointer", textDecoration: "none", transition: "all 0.3s",
-                display: "inline-flex", alignItems: "center", gap: "8px",
-              }}><FaGithub style={{ fontSize: "14px" }} /> GitHub ↗</a>
-            </div>
-          </div>
-
-          {/* <div style={{
-            position: "absolute", bottom: isMobile ? "24px" : "48px", left: "50%",
-            transform: "translateX(-50%)",
-            display: "flex", flexDirection: "column", alignItems: "center", gap: "8px",
-            animation: motionOK ? "float 3s ease-in-out infinite" : "none",
+            width: "100%", maxWidth: "1100px", margin: "0 auto",
+            padding: isMobile ? `128px ${sectionPx} 48px` : `128px ${sectionPx} 64px`,
+            position: "relative", zIndex: 1,
           }}>
-            <span style={{
-              fontFamily: "'JetBrains Mono', monospace",
-              fontSize: "10px", color: t.textMuted,
-              letterSpacing: "3px", textTransform: "uppercase",
-              textAlign: "center",
-            }}>{isMobile ? "Scroll to explore" : "Scroll · Click anywhere for ripples"}</span>
-            <div style={{
-              width: "1px", height: "40px",
-              background: `linear-gradient(180deg, ${t.accent}80, transparent)`,
-            }} />
-          </div> */}
-        </section>
 
-        <Signature />
+            <h1 aria-label="Nishant Chaudhary" style={{
+              fontFamily: "'Syne', sans-serif",
+              // Syne is very wide: "Chaudhary" runs about 8.8em, so on phones
+              // size it from the viewport to keep the word inside the gutters.
+              fontSize: isMobile ? "min(56px, calc((100vw - 48px) / 9))" : "clamp(64px, 8.4vw, 108px)",
+              fontWeight: 800, color: t.text,
+              lineHeight: 0.98, margin: isMobile ? "0 0 22px 0" : "0 0 32px 0",
+              letterSpacing: isMobile ? "-1.5px" : "-3px",
+            }}>
+              {["Nishant", "Chaudhary"].map((line) => (
+                <span key={line} aria-hidden="true" style={{
+                  display: "block", overflow: "hidden",
+                  paddingBottom: "0.14em", marginBottom: "-0.14em",
+                }}>
+                  <span className="hero-line" style={{ display: "block" }}>{line}</span>
+                </span>
+              ))}
+            </h1>
+
+            <p className="hero-intro" style={{
+              fontFamily: "'IBM Plex Sans', sans-serif",
+              fontSize: isMobile ? "17px" : "21px", fontWeight: 400,
+              color: t.textSecondary, lineHeight: 1.55,
+              maxWidth: "640px", margin: 0,
+            }}>
+              Full-stack software engineer building AI products: document intelligence and RAG
+              at <span style={{ color: t.text }}>ORIX</span>, developer platforms
+              at <span style={{ color: t.text }}>Nomura</span>, and LLM tooling of my own. Now doing an MS in Computer Science at Indiana University Bloomington.
+            </p>
+
+            <div className="hero-actions" style={{
+              display: "flex", gap: "10px", flexWrap: "wrap",
+              marginTop: isMobile ? "28px" : "40px",
+            }}>
+              <a href="mailto:nishantchaudhary0512@gmail.com" className="press" style={primaryButton}
+                onMouseEnter={(e) => { e.currentTarget.style.opacity = "0.88"; }}
+                onMouseLeave={(e) => { e.currentTarget.style.opacity = "1"; }}
+              ><FaPaperPlane style={{ fontSize: "13px" }} /> Email me</a>
+              <a href={LINKEDIN_URL} target="_blank" rel="noopener noreferrer" className="press" style={quietButton} {...hoverQuiet}>
+                <FaLinkedinIn style={{ fontSize: "14px" }} /> LinkedIn
+              </a>
+              <a href={RESUME_URL} target="_blank" rel="noopener noreferrer" className="press" style={quietButton} {...hoverQuiet}>
+                <FaFileAlt style={{ fontSize: "13px" }} /> Resume
+              </a>
+              <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer" className="press" style={quietButton} {...hoverQuiet}>
+                <FaGithub style={{ fontSize: "14px" }} /> GitHub
+              </a>
+            </div>
+
+            <Signature />
+          </div>
+        </section>
 
         <section id="about" style={{
           padding: `${sectionPy} ${sectionPx}`,
           maxWidth: "1100px", margin: "0 auto", position: "relative", zIndex: 2,
         }}>
           <FadeInSection>
-            <div style={{
-              fontFamily: "'JetBrains Mono', monospace",
-              fontSize: "12px", color: t.accent,
-              letterSpacing: "4px", textTransform: "uppercase", marginBottom: "16px",
-            }}>// About Me</div>
-            <h2 style={{
-              fontFamily: "'Syne', sans-serif",
-              fontSize: isMobile ? "clamp(28px, 8vw, 36px)" : "clamp(32px, 4vw, 48px)",
-              fontWeight: 700,
-              margin: "0 0 24px 0", letterSpacing: "-1px",
+            <SectionHeading>About</SectionHeading>
+            <p style={{
+              fontFamily: "'IBM Plex Sans', sans-serif",
+              fontSize: isMobile ? "24px" : "clamp(28px, 3vw, 36px)",
+              fontWeight: 500, color: t.text,
+              lineHeight: 1.25, letterSpacing: "-0.5px",
+              maxWidth: "820px", margin: "0 0 16px 0",
             }}>
-              Building systems that make<br />
-              people <span style={{
-                background: `linear-gradient(135deg, ${t.accent}, ${t.accent2})`,
-                WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent",
-              }}>more capable</span>.
-            </h2>
-            <div style={{
-              display: "flex", flexWrap: "wrap", gap: "10px",
-              marginBottom: isMobile ? "32px" : "48px",
-            }}>
-              {["AI Systems", "Distributed Systems", "Developer Infrastructure"].map((tag, i) => (
-                <span key={i} style={{
-                  fontFamily: "'JetBrains Mono', monospace",
-                  fontSize: "10px", letterSpacing: "1.5px", textTransform: "uppercase",
-                  color: t.textSecondary,
-                  padding: "6px 14px", borderRadius: "20px",
-                  border: `1px solid ${t.border}`,
-                  background: t.surface,
-                  display: "inline-flex", alignItems: "center", gap: "8px",
-                }}>
-                  <span style={{
-                    width: "5px", height: "5px", borderRadius: "50%",
-                    background: i % 2 === 0 ? t.accent : t.accent2,
-                    boxShadow: `0 0 6px ${i % 2 === 0 ? t.accent : t.accent2}`,
-                  }} />
-                  {tag}
-                </span>
-              ))}
-            </div>
+              Building systems that make people more capable.
+            </p>
           </FadeInSection>
 
           <FadeInSection delay={0.2}>
@@ -2554,16 +2192,16 @@ export default function Portfolio() {
             }}>
               <div>
                 <p style={{
-                  fontFamily: "'Space Grotesk', sans-serif",
+                  fontFamily: "'IBM Plex Sans', sans-serif",
                   fontSize: isMobile ? "16px" : "18px", color: t.text,
-                  lineHeight: 1.8, margin: "0 0 20px 0", fontWeight: 300,
-                  borderLeft: `2px solid ${t.accent}`,
+                  lineHeight: 1.75, margin: "0 0 20px 0", fontWeight: 400,
+                  borderLeft: `1px solid ${t.borderHover}`,
                   paddingLeft: isMobile ? "16px" : "24px",
                 }}>
-                  I've always been drawn to problems where technology can remove friction and help people do their best work. That curiosity has shaped every stage of my journey, from building medical imaging and AR/VR tools for surgical planning at <span style={{ color: t.accent }}>Tata Consultancy Services</span>, to modernizing enterprise platforms at <span style={{ color: t.accent }}>Nomura</span>, and most recently as a <span style={{ color: t.accent }}>Forward Deployed AI Engineer Intern at ORIX</span>. At ORIX, I partnered directly with business teams to understand their workflows and turn their requirements into AI products through rapid prototypes, demos, feedback, iteration, and final delivery. My work spans document intelligence, Retrieval-Augmented Generation, natural-language analytics, and the cloud and data workflows that make those products dependable.
+                  I've always been drawn to problems where technology can remove friction and help people do their best work. That curiosity has shaped every stage of my journey, from building medical imaging and AR/VR tools for surgical planning at <span style={{ color: t.text }}>Tata Consultancy Services</span>, to modernizing enterprise platforms at <span style={{ color: t.text }}>Nomura</span>, and most recently as a <span style={{ color: t.text }}>Forward Deployed AI Engineer Intern at ORIX</span>. At ORIX, I partnered directly with business teams to understand their workflows and turn their requirements into AI products through rapid prototypes, demos, feedback, iteration, and final delivery. My work spans document intelligence, Retrieval-Augmented Generation, natural-language analytics, and the cloud and data workflows that make those products dependable.
                 </p>
                 <p style={{
-                  fontFamily: "'Space Grotesk', sans-serif",
+                  fontFamily: "'IBM Plex Sans', sans-serif",
                   fontSize: isMobile ? "14px" : "15px", color: t.textSecondary,
                   lineHeight: 1.85, margin: 0,
                 }}>
@@ -2572,14 +2210,14 @@ export default function Portfolio() {
               </div>
               <div>
                 <p style={{
-                  fontFamily: "'Space Grotesk', sans-serif",
+                  fontFamily: "'IBM Plex Sans', sans-serif",
                   fontSize: isMobile ? "14px" : "15px", color: t.textSecondary,
                   lineHeight: 1.85, margin: "0 0 20px 0",
                 }}>
-                  What excites me most is not simply using the latest technology. It's understanding a problem deeply enough to build the right solution. Whether that means shrinking a process from weeks to minutes, designing <span style={{ color: t.accent2 }}>production-ready RAG pipelines</span>, or creating tools that help engineers evaluate and ship LLMs with confidence, I love turning complex ideas into products that deliver <span style={{ color: t.text }}>measurable impact</span>.
+                  What excites me most is not simply using the latest technology. It's understanding a problem deeply enough to build the right solution. Whether that means shrinking a process from weeks to minutes, designing <span style={{ color: t.text }}>production-ready RAG pipelines</span>, or creating tools that help engineers evaluate and ship LLMs with confidence, I love turning complex ideas into products that deliver <span style={{ color: t.text }}>measurable impact</span>.
                 </p>
                 <p style={{
-                  fontFamily: "'Space Grotesk', sans-serif",
+                  fontFamily: "'IBM Plex Sans', sans-serif",
                   fontSize: isMobile ? "14px" : "15px", color: t.textSecondary,
                   lineHeight: 1.85, margin: 0,
                 }}>
@@ -2591,8 +2229,8 @@ export default function Portfolio() {
             <div style={{
               display: "grid",
               gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(4, 1fr)",
-              gap: isMobile ? "12px" : "16px",
-              marginTop: isMobile ? "40px" : "56px",
+              gap: isMobile ? "28px 16px" : "24px",
+              marginTop: isMobile ? "48px" : "72px",
             }}>
               <StatCard value={2} suffix="+" label="Years Industry Experience" isMobile={isMobile} />
               <StatCard value={85} suffix="K+" label="Documents Indexed" isMobile={isMobile} />
@@ -2607,28 +2245,27 @@ export default function Portfolio() {
           maxWidth: "1100px", margin: "0 auto", position: "relative", zIndex: 2,
         }}>
           <FadeInSection>
-            <div style={{
-              fontFamily: "'JetBrains Mono', monospace",
-              fontSize: "12px", color: t.accent,
-              letterSpacing: "4px", textTransform: "uppercase", marginBottom: "16px",
-            }}>// Experience</div>
-            <h2 style={{
-              fontFamily: "'Syne', sans-serif",
-              fontSize: isMobile ? "clamp(28px, 8vw, 36px)" : "clamp(32px, 4vw, 48px)",
-              fontWeight: 700,
-              margin: "0 0 48px 0", letterSpacing: "-1px",
-            }}>
-              Where I've <span style={{ color: t.accent2 }}>shipped</span> code.
-            </h2>
+            <SectionHeading note="2023 – 2026">Experience</SectionHeading>
           </FadeInSection>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
+          <div className="xp-list" style={{
+            display: "flex", flexDirection: "column", borderTop: `1px solid ${t.border}`,
+            position: "relative", paddingLeft: isMobile ? "22px" : "36px",
+          }}>
+            <span aria-hidden="true" style={{
+              position: "absolute", left: isMobile ? "4px" : "10px", top: 0, bottom: 0,
+              width: "1px", background: t.border,
+            }} />
+            <span aria-hidden="true" className="xp-fill" style={{
+              position: "absolute", left: isMobile ? "3.5px" : "9.5px", top: 0, bottom: 0,
+              width: "2px", background: t.accent, transformOrigin: "top",
+            }} />
             <FadeInSection delay={0.1}>
               <div style={{ position: "relative" }}>
                 <TimelineCard
                   role="Forward Deployed AI Engineer Intern" company="ORIX"
                   period="May 2026 - August 2026" location="Remote, USA"
-                  tech="Azure AI Search · Azure AI Document Intelligence · Azure Logic Apps · Azure Functions · Azure Databricks · Databricks Genie · Python · SQL · RAG · LLMs"
+                  tech="Azure AI Search, Azure AI Document Intelligence, Azure Logic Apps, Azure Functions, Azure Databricks, Databricks Genie, Python, SQL, RAG, LLMs"
                   bullets={[
                     "Partnered directly with operations, lending, and loan portfolio teams to understand business workflows, gather requirements, define edge cases, and own each AI product from discovery and architecture through demos, testing, feedback, and final delivery.",
                     "Built and demoed Logic Apps and Document Intelligence agents directly with lending teams, saving 300+ analyst hours on 1,850+ loan notices and cutting T12 reconciliation of 30-50 page files from 14-20 minutes to under 2 minutes.",
@@ -2639,20 +2276,6 @@ export default function Portfolio() {
                     "Completed the supporting workflows required for reliable delivery, including scheduled Databricks refreshes, usage and billing datasets, Power BI-ready views, dashboards, governed access, SharePoint and Azure Data Factory pipelines, index maintenance, environment migrations, model upgrades, and production fixes.",
                   ]}
                 />
-                {isDesktop && motionOK && (
-                  <div style={{
-                    position: "absolute",
-                    top: "50%",
-                    right: "-30px",
-                    transform: "translateY(-50%) translateX(55%)",
-                    width: "280px",
-                    height: "280px",
-                    opacity: 0.85,
-                    pointerEvents: "none",
-                  }}>
-                    <RobotVisual />
-                  </div>
-                )}
               </div>
             </FadeInSection>
 
@@ -2661,7 +2284,7 @@ export default function Portfolio() {
                 <TimelineCard
                   role="Software Engineer" company="Nomura Holdings"
                   period="July 2024 - July 2025" location="Mumbai, India"
-                  tech="Java · Spring Boot · React.js · Node.js · Python · Neo4j · Docker · Kubernetes"
+                  tech="Java, Spring Boot, React.js, Node.js, Python, Neo4j, Docker, Kubernetes"
                   bullets={[
                     "Owned the Angular to React migration of a 40+ page enterprise portal, re-architecting state management and caching to cut page load time by 84% for 200+ daily users across global desks.",
                     "Built Java Spring Boot microservices and REST APIs for Nomura's internal developer platform, delivering an auto-onboarding service that reduced application setup from 3 weeks to 5 minutes, saving 100+ engineering hours per team.",
@@ -2669,20 +2292,6 @@ export default function Portfolio() {
                     "Launched an AI assistant over the graph alongside a rebuilt admin console with usage analytics and monitoring, giving platform owners self-serve visibility across the application estate.",
                   ]}
                 />
-                {isDesktop && motionOK && (
-                  <div style={{
-                    position: "absolute",
-                    top: "50%",
-                    left: "-30px",
-                    transform: "translateY(-50%) translateX(-55%)",
-                    width: "280px",
-                    height: "280px",
-                    opacity: 0.85,
-                    pointerEvents: "none",
-                  }}>
-                    <LaptopVisual />
-                  </div>
-                )}
               </div>
             </FadeInSection>
 
@@ -2691,26 +2300,12 @@ export default function Portfolio() {
                 <TimelineCard
                   role="Software Developer Intern" company="Nomura Holdings"
                   period="January 2024 - June 2024" location="Mumbai, India"
-                  tech="Java · Pact Broker · CI/CD · React.js"
+                  tech="Java, Pact Broker, CI/CD, React.js"
                   bullets={[
                     "Authored unit and integration suites for Java APIs and introduced Pact Broker contract testing across services, lifting coverage from 48% to 83% and catching breaking changes before release.",
                     "Rebuilt the portal as 20+ reusable components, adopted as the shared design layer by teams serving 1,000+ users.",
                   ]}
                 />
-                {isDesktop && motionOK && (
-                  <div style={{
-                    position: "absolute",
-                    top: "50%",
-                    right: "-30px",
-                    transform: "translateY(-50%) translateX(55%)",
-                    width: "280px",
-                    height: "280px",
-                    opacity: 0.85,
-                    pointerEvents: "none",
-                  }}>
-                    <InternVisual3D />
-                  </div>
-                )}
               </div>
             </FadeInSection>
 
@@ -2719,26 +2314,12 @@ export default function Portfolio() {
                 <TimelineCard
                   role="Software Developer Intern" company="Tata Consultancy Services"
                   period="May 2023 - July 2023" location="Pune, India"
-                  tech="Python · PyTorch · OpenCV · FastAPI · React.js · Blender"
+                  tech="Python, PyTorch, OpenCV, FastAPI, React.js, Blender"
                   bullets={[
                     "Trained a medical imaging pipeline over MRI/CT volumes spanning enhancement, segmentation, feature extraction, tumor localization, and stage classification, reaching 98.5% detection accuracy on lesions down to 2-3 mm.",
                     "Reconstructed the nasal cavity in Blender across 22 anatomical regions and served an AR/VR particle-trajectory simulator through FastAPI to a React interface in under 15 seconds, scoring drug deposition at predicted tumor sites 70% faster than the synchronous build.",
                   ]}
                 />
-                {isDesktop && motionOK && (
-                  <div style={{
-                    position: "absolute",
-                    top: "50%",
-                    left: "-30px",
-                    transform: "translateY(-50%) translateX(-55%)",
-                    width: "280px",
-                    height: "280px",
-                    opacity: 0.85,
-                    pointerEvents: "none",
-                  }}>
-                    <FaceVisual />
-                  </div>
-                )}
               </div>
             </FadeInSection>
           </div>
@@ -2749,22 +2330,7 @@ export default function Portfolio() {
           maxWidth: "1100px", margin: "0 auto", position: "relative", zIndex: 2,
         }}>
           <FadeInSection>
-            <div style={{
-              fontFamily: "'JetBrains Mono', monospace",
-              fontSize: "12px", color: t.accent,
-              letterSpacing: "4px", textTransform: "uppercase", marginBottom: "16px",
-            }}>// Proudest Achievement</div>
-            <h2 style={{
-              fontFamily: "'Syne', sans-serif",
-              fontSize: isMobile ? "clamp(28px, 8vw, 36px)" : "clamp(32px, 4vw, 48px)",
-              fontWeight: 700,
-              margin: "0 0 48px 0", letterSpacing: "-1px",
-            }}>
-              The one I'm <span style={{
-                background: `linear-gradient(135deg, ${t.accent}, ${t.accent2})`,
-                WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent",
-              }}>most proud</span> of.
-            </h2>
+            <SectionHeading note="Nomura Holdings, NCD2.0">Proudest achievement</SectionHeading>
           </FadeInSection>
 
           <FadeInSection delay={0.15}>
@@ -2772,37 +2338,27 @@ export default function Portfolio() {
               position: "relative",
               padding: isMobile ? "28px 20px" : "48px",
               borderRadius: isMobile ? "16px" : "24px",
-              border: `1px solid ${t.accent}25`,
-              background: `linear-gradient(135deg, ${t.accent}06, ${t.accent2}04)`,
+              border: `1px solid ${t.border}`,
+              background: t.cardBg,
               overflow: "hidden",
             }}>
-              <div style={{
-                position: "absolute", top: "24px", right: "32px",
-                opacity: 0.2,
-                animation: motionOK ? "rocketPulse 3s ease-in-out infinite" : "none",
-              }}><RocketIcon size={isMobile ? 40 : 64} /></div>
 
-              <div style={{
-                position: "absolute", top: 0, left: isMobile ? "20px" : "48px",
-                right: isMobile ? "20px" : "48px",
-                height: "2px",
-                background: `linear-gradient(90deg, transparent, ${t.accent}, ${t.accent2}, transparent)`,
-              }} />
 
-              <div style={{
-                fontFamily: "'JetBrains Mono', monospace",
-                fontSize: "11px", color: t.accent,
-                letterSpacing: "3px", textTransform: "uppercase", marginBottom: "20px",
-                lineHeight: 1.6,
-              }}>NOMURA HOLDINGS · NCD2.0 CI/CD PIPELINE AUTOMATION</div>
-
-              <h3 style={{
+              <h3 className="ach-head" aria-label="Turned a 5-10 day manual process into a 10-second automation." style={{
                 fontFamily: "'Syne', sans-serif",
-                fontSize: isMobile ? "20px" : "26px", fontWeight: 700, color: t.text,
-                margin: "0 0 24px 0", lineHeight: 1.3,
+                fontSize: isMobile ? "24px" : "34px", fontWeight: 700, color: t.text,
+                margin: "0 0 32px 0", lineHeight: 1.2, letterSpacing: "-0.5px",
               }}>
-                Turned a 5-10 day manual process<br />
-                into a <span style={{ color: t.accent }}>10-second automation</span>.
+                {["Turned a 5-10 day manual process", "into a 10-second automation."].map((line, li) => (
+                  <span key={li} aria-hidden="true" style={{ display: "block" }}>
+                    {line.split(" ").map((w, wi, arr) => (
+                      <span key={wi}>
+                        <span className="ach-word" style={{ display: "inline-block" }}>{w}</span>
+                        {wi < arr.length - 1 ? " " : null}
+                      </span>
+                    ))}
+                  </span>
+                ))}
               </h3>
 
               <div style={{
@@ -2812,20 +2368,20 @@ export default function Portfolio() {
               }}>
                 <div>
                   <h4 style={{
-                    fontFamily: "'JetBrains Mono', monospace",
-                    fontSize: "12px", color: t.accent2,
-                    letterSpacing: "2px", textTransform: "uppercase",
-                    margin: "0 0 16px 0",
-                  }}>THE CHALLENGE</h4>
+                    fontFamily: "'IBM Plex Sans', sans-serif",
+                    fontSize: "12px", color: t.textMuted,
+                    letterSpacing: "0.5px",
+                    margin: "0 0 12px 0", fontWeight: 400,
+                  }}>The challenge</h4>
                   <p style={{
-                    fontFamily: "'Space Grotesk', sans-serif",
+                    fontFamily: "'IBM Plex Sans', sans-serif",
                     fontSize: isMobile ? "14px" : "15px", color: t.textSecondary,
                     lineHeight: 1.8, margin: "0 0 16px 0",
                   }}>
                     My manager assigned me to help an Executive Director from another team onboard all their products onto Nomura's NCD2.0 CI/CD Pipeline, a platform most teams weren't even aware of. Each project required manual code changes in Java/Python and creating custom YAML configuration files tailored to each project's requirements.
                   </p>
                   <p style={{
-                    fontFamily: "'Space Grotesk', sans-serif",
+                    fontFamily: "'IBM Plex Sans', sans-serif",
                     fontSize: isMobile ? "14px" : "15px", color: t.textSecondary,
                     lineHeight: 1.8, margin: 0,
                   }}>
@@ -2835,20 +2391,20 @@ export default function Portfolio() {
 
                 <div>
                   <h4 style={{
-                    fontFamily: "'JetBrains Mono', monospace",
-                    fontSize: "12px", color: t.accent2,
-                    letterSpacing: "2px", textTransform: "uppercase",
-                    margin: "0 0 16px 0",
-                  }}>MY SOLUTION</h4>
+                    fontFamily: "'IBM Plex Sans', sans-serif",
+                    fontSize: "12px", color: t.textMuted,
+                    letterSpacing: "0.5px",
+                    margin: "0 0 12px 0", fontWeight: 400,
+                  }}>My solution</h4>
                   <p style={{
-                    fontFamily: "'Space Grotesk', sans-serif",
+                    fontFamily: "'IBM Plex Sans', sans-serif",
                     fontSize: isMobile ? "14px" : "15px", color: t.textSecondary,
                     lineHeight: 1.8, margin: "0 0 16px 0",
                   }}>
                     Instead of manually onboarding each project, I collaborated with the NCD2.0 pipeline team, learned the system inside-out, and built a full automation script from scratch. Users could onboard a single project via a simple form (5-7 dropdowns) or bulk-onboard via CSV, just fill it in and hit enter.
                   </p>
                   <p style={{
-                    fontFamily: "'Space Grotesk', sans-serif",
+                    fontFamily: "'IBM Plex Sans', sans-serif",
                     fontSize: isMobile ? "14px" : "15px", color: t.textSecondary,
                     lineHeight: 1.8, margin: 0,
                   }}>
@@ -2881,7 +2437,7 @@ export default function Portfolio() {
                       star: <StarBadgeIcon size={isMobile ? 22 : 28} />,
                     }[m.icon]}</div>
                     <div style={{
-                      fontFamily: "'JetBrains Mono', monospace",
+                      fontFamily: "'IBM Plex Sans', sans-serif",
                       fontSize: "10px", color: t.textMuted,
                       textDecoration: "line-through", marginBottom: "4px",
                     }}>{m.before}</div>
@@ -2890,7 +2446,7 @@ export default function Portfolio() {
                       fontSize: isMobile ? "14px" : "16px", fontWeight: 700, color: t.accent,
                     }}>{m.after}</div>
                     <div style={{
-                      fontFamily: "'JetBrains Mono', monospace",
+                      fontFamily: "'IBM Plex Sans', sans-serif",
                       fontSize: "10px", color: t.textMuted, marginTop: "4px",
                       letterSpacing: "0.5px",
                     }}>{m.label}</div>
@@ -2906,19 +2462,7 @@ export default function Portfolio() {
           maxWidth: "1100px", margin: "0 auto", position: "relative", zIndex: 2,
         }}>
           <FadeInSection>
-            <div style={{
-              fontFamily: "'JetBrains Mono', monospace",
-              fontSize: "12px", color: t.accent,
-              letterSpacing: "4px", textTransform: "uppercase", marginBottom: "16px",
-            }}>// Projects</div>
-            <h2 style={{
-              fontFamily: "'Syne', sans-serif",
-              fontSize: isMobile ? "clamp(28px, 8vw, 36px)" : "clamp(32px, 4vw, 48px)",
-              fontWeight: 700,
-              margin: "0 0 48px 0", letterSpacing: "-1px",
-            }}>
-              Things I've <span style={{ color: t.accent }}>built</span>.
-            </h2>
+            <SectionHeading note="2023 – 2026">Selected projects</SectionHeading>
           </FadeInSection>
 
           <div style={{
@@ -2929,7 +2473,7 @@ export default function Portfolio() {
             <FadeInSection delay={0.1}>
               <ProjectCard title="SelfHealAPI - SDK Upgrade Auto-Repair"
                 date="November 2026" link="https://github.com/Nishant2306/SelfHealAPI"
-                tech="TypeScript · Node.js · TypeScript Compiler API · Gemini · Ollama" icon={(props) => <WrenchIcon {...props} />} gradient={t.accent2}
+                tech="TypeScript, Node.js, TypeScript Compiler API, Gemini, Ollama" icon={(props) => <WrenchIcon {...props} />} gradient={t.accent2}
                 bullets={[
                   "Auto-repairs code broken by SDK upgrades, flagging breaking changes across 48 major releases of popular SDKs (Stripe, OpenAI, Anthropic, Slack) by diffing the published type declarations of 8,486 exported APIs.",
                   "Repaired 79% of 108 synthetic apps verified by hidden oracle tests, pairing deterministic rules (zero wrong fixes) with a Gemini step gated by typecheck, tests, and build, after detecting 50/50 planted changes and 965/965 affected call sites.",
@@ -2939,7 +2483,7 @@ export default function Portfolio() {
             <FadeInSection delay={0.2}>
               <ProjectCard title="Talos - Agentic UI Automation"
                 date="August 2026" link="https://github.com/Nishant2306/meridian-agent-hands"
-                tech="TypeScript · Node.js · Playwright · Claude API" icon={(props) => <CursorIcon {...props} />} gradient={t.accent}
+                tech="TypeScript, Node.js, Playwright, Claude API" icon={(props) => <CursorIcon {...props} />} gradient={t.accent}
                 bullets={[
                   "AI agent that learns a task in no-API legacy banking software once (8 steps), then replays it as a versioned, hashed recipe with 0 model calls in 1.8 s, so production runs are fast, repeatable, and auditable.",
                   "Built to be safe for banks: irreversible actions are always blocked, PII is pseudonymized, unexpected screens hand off to a human on the same live session, and replays survive UI changes via accessibility-tree locators, verified by 546 tests.",
@@ -2950,7 +2494,7 @@ export default function Portfolio() {
               <ProjectCard title="Relay - LLM Cost Gateway"
                 date="July 2026" link="https://github.com/Nishant2306/relay"
                 live="https://nishant2306.github.io/relay/"
-                tech="Python · FastAPI · Redis Stack · PostgreSQL · Prometheus · Docker" icon={(props) => <RocketIcon {...props} />} gradient={t.accent}
+                tech="Python, FastAPI, Redis Stack, PostgreSQL, Prometheus, Docker" icon={(props) => <RocketIcon {...props} />} gradient={t.accent}
                 bullets={[
                   "OpenAI-compatible LLM gateway with local-embedding semantic caching (95% hit rate, 2.5% false hits on an 80-pair holdout) and complexity-based model routing, cutting simulated API spend 91% over 67k-request load tests.",
                   "Lua token-bucket rate limiting, per-team budgets, and circuit-breaker failover that held zero dropped requests through provider-outage drills, serving 12.8k requests through a 3-minute provider outage with zero client-visible errors at 3.6 ms p50 overhead, tracked in Prometheus and Grafana.",
@@ -2961,7 +2505,7 @@ export default function Portfolio() {
               <ProjectCard title="Argus - LLM Eval Platform"
                 date="May 2026" link="https://github.com/Nishant2306/argus"
                 live="https://nishant2306.github.io/argus/"
-                tech="Python · Anthropic Claude API · FastAPI · PostgreSQL · pgvector · Docker · Streamlit · GitHub Actions · HDBSCAN" icon={(props) => <StarBadgeIcon {...props} />} gradient={t.accent2}
+                tech="Python, Anthropic Claude API, FastAPI, PostgreSQL, pgvector, Docker, Streamlit, GitHub Actions, HDBSCAN" icon={(props) => <StarBadgeIcon {...props} />} gradient={t.accent2}
                 bullets={[
                   "End-to-end tracing for multi-step LLM chains across 1.6k+ pipeline runs, auto-mining production traces into eval datasets via HDBSCAN clustering plus LLM labeling, adding 143 cases at 92% verified precision.",
                   "80-case adversarial benchmark with a six-flag safety judge and a paired McNemar CI gate that flagged every injected prompt regression before merge, backed by a root-cause analyzer at 81% step-identification accuracy.",
@@ -2972,7 +2516,7 @@ export default function Portfolio() {
             <FadeInSection delay={0.1}>
               <ProjectCard title="Cue - AI Workspace Agent"
                 date="February 2026" link="https://github.com/Siriapps/Cue"
-                tech="Gemini · React · MongoDB Atlas · Model Context Protocol" icon={(props) => <BrainIcon {...props} />} gradient={t.accent}
+                tech="Gemini, React, MongoDB Atlas, Model Context Protocol" icon={(props) => <BrainIcon {...props} />} gradient={t.accent}
                 bullets={[
                   "Chrome extension pairing Gemini with MongoDB Atlas to forecast a user's next five tasks from browsing history, surfaced through a real-time React dashboard.",
                   "Model Context Protocol (MCP) integration orchestrating actions across 9+ Google Workspace tools, plus a multimodal scribe producing meeting summaries and highlight reels.",
@@ -2982,7 +2526,7 @@ export default function Portfolio() {
             <FadeInSection delay={0.2}>
               <ProjectCard title="DIVDASH"
                 date="October 2023" link="https://github.com/Nishant2306/DiveDash"
-                tech="React.js · Node.js · Firebase · TensorFlow · AWS Bedrock" icon={(props) => <ChartIcon {...props} />} gradient={t.accent2}
+                tech="React.js, Node.js, Firebase, TensorFlow, AWS Bedrock" icon={(props) => <ChartIcon {...props} />} gradient={t.accent2}
                 bullets={[
                   "Diversity & Inclusion metrics dashboard with AWS Bedrock for generative AI insights and NLP-powered summaries.",
                   "Real-time tracking and multilingual visualizations that improved decision-making speed by 30%.",
@@ -2992,7 +2536,7 @@ export default function Portfolio() {
             <FadeInSection delay={0.1}>
               <ProjectCard title="DISHA"
                 date="August 2024" link="https://github.com/satty26/disha"
-                tech="Dart · Flutter · AWS SageMaker · Android Studio" icon={(props) => <GradCapIcon {...props} />} gradient="#FFD700"
+                tech="Dart, Flutter, AWS SageMaker, Android Studio" icon={(props) => <GradCapIcon {...props} />} gradient="#FFD700"
                 bullets={[
                   "Android and web platform connecting 2,000+ students with 500+ professionals using ML models on AWS SageMaker.",
                   "Students posted 5,000+ questions and received multimedia responses from verified experts across domains.",
@@ -3002,7 +2546,7 @@ export default function Portfolio() {
             <FadeInSection delay={0.2}>
               <ProjectCard title="AID - Assistive Interface for the Deaf"
                 date="January 2023"
-                tech="Flutter · TensorFlow · Firebase · Blender" icon={(props) => <HandSignIcon {...props} />} gradient="#00d4ff"
+                tech="Flutter, TensorFlow, Firebase, Blender" icon={(props) => <HandSignIcon {...props} />} gradient="#00d4ff"
                 bullets={[
                   "Android app using Flutter, Firebase, and TensorFlow to assist the hearing impaired in public settings.",
                   "Speech-to-sign ML model with 92% accuracy, converting voice to real-time animated hand gestures via Blender.",
@@ -3017,30 +2561,18 @@ export default function Portfolio() {
           maxWidth: "1100px", margin: "0 auto", position: "relative", zIndex: 2,
         }}>
           <FadeInSection>
-            <div style={{
-              fontFamily: "'JetBrains Mono', monospace",
-              fontSize: "12px", color: t.accent,
-              letterSpacing: "4px", textTransform: "uppercase", marginBottom: "16px",
-            }}>// Skills</div>
-            <h2 style={{
-              fontFamily: "'Syne', sans-serif",
-              fontSize: isMobile ? "clamp(28px, 8vw, 36px)" : "clamp(32px, 4vw, 48px)",
-              fontWeight: 700,
-              margin: "0 0 48px 0", letterSpacing: "-1px",
-            }}>
-              My <span style={{ color: t.accent2 }}>tech</span> arsenal.
-            </h2>
+            <SectionHeading>Skills &amp; tools</SectionHeading>
           </FadeInSection>
 
           {skillCategories.map((cat, ci) => (
             <FadeInSection key={ci} delay={ci * 0.15}>
               <div style={{ marginBottom: "40px" }}>
                 <div style={{
-                  fontFamily: "'JetBrains Mono', monospace",
-                  fontSize: "11px", color: t.textMuted,
-                  letterSpacing: "3px", marginBottom: "16px",
+                  fontFamily: "'IBM Plex Sans', sans-serif",
+                  fontSize: "14px", color: t.textSecondary,
+                  letterSpacing: "0", marginBottom: "16px",
                 }}>{cat.title}</div>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
+                <div className="chip-group" style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
                   {cat.skills.map((skill, si) => (
                     <SkillOrb key={si} name={skill.name} color={skill.color} isMobile={isMobile} />
                   ))}
@@ -3055,19 +2587,7 @@ export default function Portfolio() {
           maxWidth: "1100px", margin: "0 auto", position: "relative", zIndex: 2,
         }}>
           <FadeInSection>
-            <div style={{
-              fontFamily: "'JetBrains Mono', monospace",
-              fontSize: "12px", color: t.accent,
-              letterSpacing: "4px", textTransform: "uppercase", marginBottom: "16px",
-            }}>// Education</div>
-            <h2 style={{
-              fontFamily: "'Syne', sans-serif",
-              fontSize: isMobile ? "clamp(28px, 8vw, 36px)" : "clamp(32px, 4vw, 48px)",
-              fontWeight: 700,
-              margin: "0 0 48px 0", letterSpacing: "-1px",
-            }}>
-              Where I <span style={{ color: t.accent }}>learned</span>.
-            </h2>
+            <SectionHeading note="2020 – 2027">Education</SectionHeading>
           </FadeInSection>
 
           <div style={{
@@ -3082,21 +2602,21 @@ export default function Portfolio() {
                 border: `1px solid ${t.border}`, background: t.cardBg,
               }}>
                 <div style={{
-                  fontFamily: "'JetBrains Mono', monospace",
-                  fontSize: "11px", color: t.accent,
-                  letterSpacing: "2px", marginBottom: "8px",
-                }}>AUG 2025 - MAY 2027</div>
+                  fontFamily: "'IBM Plex Sans', sans-serif",
+                  fontSize: "13px", color: t.accent,
+                  letterSpacing: "0", marginBottom: "8px",
+                }}>August 2025 - May 2027</div>
                 <h3 style={{
                   fontFamily: "'Syne', sans-serif",
                   fontSize: isMobile ? "18px" : "20px", fontWeight: 700, color: t.text,
                   margin: "0 0 4px 0",
                 }}>Indiana University Bloomington</h3>
                 <div style={{
-                  fontFamily: "'Space Grotesk', sans-serif",
+                  fontFamily: "'IBM Plex Sans', sans-serif",
                   fontSize: isMobile ? "13px" : "14px", color: t.textSecondary,
-                }}>Master of Science, Computer Science · GPA: 3.76/4.0</div>
+                }}>Master of Science in Computer Science, GPA 3.76/4.0</div>
                 <div style={{
-                  fontFamily: "'JetBrains Mono', monospace",
+                  fontFamily: "'IBM Plex Sans', sans-serif",
                   fontSize: "11px", color: t.textMuted, marginTop: "4px",
                 }}>Bloomington, Indiana</div>
               </div>
@@ -3108,21 +2628,21 @@ export default function Portfolio() {
                 border: `1px solid ${t.border}`, background: t.cardBg,
               }}>
                 <div style={{
-                  fontFamily: "'JetBrains Mono', monospace",
-                  fontSize: "11px", color: t.accent2,
-                  letterSpacing: "2px", marginBottom: "8px",
-                }}>DEC 2020 - MAY 2024</div>
+                  fontFamily: "'IBM Plex Sans', sans-serif",
+                  fontSize: "13px", color: t.accent,
+                  letterSpacing: "0", marginBottom: "8px",
+                }}>December 2020 - May 2024</div>
                 <h3 style={{
                   fontFamily: "'Syne', sans-serif",
                   fontSize: isMobile ? "18px" : "20px", fontWeight: 700, color: t.text,
                   margin: "0 0 4px 0",
                 }}>IIIT Pune</h3>
                 <div style={{
-                  fontFamily: "'Space Grotesk', sans-serif",
+                  fontFamily: "'IBM Plex Sans', sans-serif",
                   fontSize: isMobile ? "13px" : "14px", color: t.textSecondary,
-                }}>B.Tech, Computer Science & Engineering · GPA: 8.04/10</div>
+                }}>B.Tech in Computer Science & Engineering, GPA 8.04/10</div>
                 <div style={{
-                  fontFamily: "'JetBrains Mono', monospace",
+                  fontFamily: "'IBM Plex Sans', sans-serif",
                   fontSize: "11px", color: t.textMuted, marginTop: "4px",
                 }}>Pune, India</div>
               </div>
@@ -3133,159 +2653,38 @@ export default function Portfolio() {
         <section id="contact" style={{
           padding: `${sectionPy} ${sectionPx} 80px`,
           maxWidth: "1100px",
-          margin: "0 auto", position: "relative", zIndex: 2, textAlign: "center",
+          margin: "0 auto", position: "relative", zIndex: 2,
         }}>
           <FadeInSection>
-            <div style={{
-              fontFamily: "'JetBrains Mono', monospace",
-              fontSize: "12px", color: t.accent,
-              letterSpacing: "4px", textTransform: "uppercase", marginBottom: "16px",
-            }}>// Contact</div>
-            <h2 style={{
-              fontFamily: "'Syne', sans-serif",
-              fontSize: isMobile ? "clamp(28px, 8vw, 40px)" : "clamp(36px, 5vw, 56px)",
-              fontWeight: 800,
-              margin: "0 0 24px 0", letterSpacing: "-1px",
-            }}>
-              Let's build something<br />
-              <span style={{
-                background: `linear-gradient(135deg, ${t.accent}, ${t.accent2})`,
-                WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent",
-              }}>extraordinary</span>.
-            </h2>
+            <SectionHeading>Get in touch</SectionHeading>
             <p style={{
-              fontFamily: "'Space Grotesk', sans-serif",
-              fontSize: isMobile ? "15px" : "18px", color: t.textSecondary,
-              maxWidth: "500px", margin: "0 auto 40px", lineHeight: 1.6,
+              fontFamily: "'IBM Plex Sans', sans-serif",
+              fontSize: isMobile ? "17px" : "21px", color: t.textSecondary,
+              maxWidth: "560px", margin: "0 0 32px", lineHeight: 1.55,
             }}>
               I'm always open to exciting opportunities, collaborations, and conversations about tech.
             </p>
 
-            {isMobile ? (
-              <div style={{
-                display: "flex", gap: "12px",
-                justifyContent: "center", flexWrap: "wrap",
-              }}>
-                <a href="mailto:nishantchaudhary0512@gmail.com" style={{
-                  fontFamily: "'JetBrains Mono', monospace",
-                  fontSize: "11px",
-                  padding: "14px 20px",
-                  borderRadius: "8px",
-                  background: `linear-gradient(135deg, ${t.accent}, ${mode === "dark" ? "#00d4a0" : "#00b38a"})`,
-                  color: mode === "dark" ? "#09090b" : "#fff",
-                  fontWeight: 600, letterSpacing: "1px", textTransform: "uppercase",
-                  textDecoration: "none", boxShadow: `0 0 30px ${t.accent}30`, transition: "all 0.3s",
-                  wordBreak: "break-all",
-                  display: "inline-flex", alignItems: "center", gap: "8px",
-                }}><FaEnvelope style={{ fontSize: "14px", flexShrink: 0 }} /> nishantchaudhary0512@gmail.com</a>
-                <a href="tel:+19309044657" style={{
-                  fontFamily: "'JetBrains Mono', monospace",
-                  fontSize: "11px",
-                  padding: "14px 20px",
-                  borderRadius: "8px",
-                  border: `1px solid ${t.borderHover}`, background: t.surface,
-                  color: t.textSecondary, letterSpacing: "1px", textDecoration: "none", transition: "all 0.3s",
-                  display: "inline-flex", alignItems: "center", gap: "8px",
-                }}><FaPhoneAlt style={{ fontSize: "13px" }} /> +1 (930) 904-4657</a>
-                <a href={LINKEDIN_URL} target="_blank" rel="noopener noreferrer" style={{
-                  fontFamily: "'JetBrains Mono', monospace",
-                  fontSize: "11px",
-                  padding: "14px 20px",
-                  borderRadius: "8px",
-                  border: `1px solid ${t.accent2}40`, background: `${t.accent2}08`,
-                  color: t.accent2, letterSpacing: "1px", textDecoration: "none", transition: "all 0.3s",
-                  display: "inline-flex", alignItems: "center", gap: "8px",
-                }}><FaLinkedinIn style={{ fontSize: "14px" }} /> LinkedIn ↗</a>
-                <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer" style={{
-                  fontFamily: "'JetBrains Mono', monospace",
-                  fontSize: "11px",
-                  padding: "14px 20px",
-                  borderRadius: "8px",
-                  border: `1px solid ${t.accent2}40`, background: `${t.accent2}08`,
-                  color: t.accent2, letterSpacing: "1px", textDecoration: "none", transition: "all 0.3s",
-                  display: "inline-flex", alignItems: "center", gap: "8px",
-                }}><FaGithub style={{ fontSize: "14px" }} /> GitHub ↗</a>
-                <a
-                  href={RESUME_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  
-                  style={{
-                    fontFamily: "'JetBrains Mono', monospace",
-                    fontSize: "11px",
-                    padding: "14px 20px",
-                    borderRadius: "8px",
-                    border: `1px solid ${t.accent2}40`, background: `${t.accent2}08`,
-                    color: t.accent2, letterSpacing: "1px", textDecoration: "none", transition: "all 0.3s",
-                    display: "inline-flex", alignItems: "center", gap: "8px",
-                  }}
-                >
-                  <FaFileAlt style={{ fontSize: "14px" }} /> Resume ↗
-                </a>
-              </div>
-            ) : (
-              <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "16px" }}>
-                <div style={{ display: "flex", gap: "16px", justifyContent: "center", flexWrap: "wrap" }}>
-                  <a href="mailto:nishantchaudhary0512@gmail.com" style={{
-                    fontFamily: "'JetBrains Mono', monospace",
-                    fontSize: "13px",
-                    padding: "16px 36px",
-                    borderRadius: "8px",
-                    background: `linear-gradient(135deg, ${t.accent}, ${mode === "dark" ? "#00d4a0" : "#00b38a"})`,
-                    color: mode === "dark" ? "#09090b" : "#fff",
-                    fontWeight: 600, letterSpacing: "1px", textTransform: "uppercase",
-                    textDecoration: "none", boxShadow: `0 0 30px ${t.accent}30`, transition: "all 0.3s",
-                    display: "inline-flex", alignItems: "center", gap: "8px",
-                  }}><FaEnvelope style={{ fontSize: "14px", flexShrink: 0 }} /> nishantchaudhary0512@gmail.com</a>
-                  <a href="tel:+19309044657" style={{
-                    fontFamily: "'JetBrains Mono', monospace",
-                    fontSize: "13px",
-                    padding: "16px 36px",
-                    borderRadius: "8px",
-                    border: `1px solid ${t.borderHover}`, background: t.surface,
-                    color: t.textSecondary, letterSpacing: "1px", textDecoration: "none", transition: "all 0.3s",
-                    display: "inline-flex", alignItems: "center", gap: "8px",
-                  }}><FaPhoneAlt style={{ fontSize: "13px" }} /> +1 (930) 904-4657</a>
-                </div>
-                <div style={{ display: "flex", gap: "16px", justifyContent: "center", flexWrap: "wrap" }}>
-                  <a href={LINKEDIN_URL} target="_blank" rel="noopener noreferrer" style={{
-                    fontFamily: "'JetBrains Mono', monospace",
-                    fontSize: "13px",
-                    padding: "16px 36px",
-                    borderRadius: "8px",
-                    border: `1px solid ${t.accent2}40`, background: `${t.accent2}08`,
-                    color: t.accent2, letterSpacing: "1px", textDecoration: "none", transition: "all 0.3s",
-                    display: "inline-flex", alignItems: "center", gap: "8px",
-                  }}><FaLinkedinIn style={{ fontSize: "14px" }} /> LinkedIn ↗</a>
-                  <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer" style={{
-                    fontFamily: "'JetBrains Mono', monospace",
-                    fontSize: "13px",
-                    padding: "16px 36px",
-                    borderRadius: "8px",
-                    border: `1px solid ${t.accent2}40`, background: `${t.accent2}08`,
-                    color: t.accent2, letterSpacing: "1px", textDecoration: "none", transition: "all 0.3s",
-                    display: "inline-flex", alignItems: "center", gap: "8px",
-                  }}><FaGithub style={{ fontSize: "14px" }} /> GitHub ↗</a>
-                  <a
-                    href={RESUME_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    
-                    style={{
-                      fontFamily: "'JetBrains Mono', monospace",
-                      fontSize: "13px",
-                      padding: "16px 36px",
-                      borderRadius: "8px",
-                      border: `1px solid ${t.accent2}40`, background: `${t.accent2}08`,
-                      color: t.accent2, letterSpacing: "1px", textDecoration: "none", transition: "all 0.3s",
-                      display: "inline-flex", alignItems: "center", gap: "8px",
-                    }}
-                  >
-                    <FaFileAlt style={{ fontSize: "14px" }} /> Resume ↗
-                  </a>
-                </div>
-              </div>
-            )}
+            <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+              <a href="mailto:nishantchaudhary0512@gmail.com" className="press" style={{ ...primaryButton, wordBreak: "break-all" }}
+                onMouseEnter={(e) => { e.currentTarget.style.opacity = "0.88"; }}
+                onMouseLeave={(e) => { e.currentTarget.style.opacity = "1"; }}
+              ><FaEnvelope style={{ fontSize: "14px", flexShrink: 0 }} /> nishantchaudhary0512@gmail.com</a>
+              <a href="tel:+19309044657" className="press" style={quietButton} {...hoverQuiet}>
+                <FaPhoneAlt style={{ fontSize: "13px" }} /> +1 (930) 904-4657
+              </a>
+            </div>
+            <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", marginTop: "10px" }}>
+              <a href={LINKEDIN_URL} target="_blank" rel="noopener noreferrer" className="press" style={quietButton} {...hoverQuiet}>
+                <FaLinkedinIn style={{ fontSize: "14px" }} /> LinkedIn
+              </a>
+              <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer" className="press" style={quietButton} {...hoverQuiet}>
+                <FaGithub style={{ fontSize: "14px" }} /> GitHub
+              </a>
+              <a href={RESUME_URL} target="_blank" rel="noopener noreferrer" className="press" style={quietButton} {...hoverQuiet}>
+                <FaFileAlt style={{ fontSize: "13px" }} /> Resume
+              </a>
+            </div>
           </FadeInSection>
 
           <div style={{
@@ -3316,7 +2715,7 @@ export default function Portfolio() {
             <div style={{
               fontFamily: "'JetBrains Mono', monospace",
               fontSize: "11px", color: t.textMuted, letterSpacing: "1px",
-            }}>Designed & Built with ♡</div>
+            }}>Designed &amp; built by Nishant Chaudhary</div>
           </div>
         </section>
       </div>
