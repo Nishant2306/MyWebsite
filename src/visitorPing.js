@@ -18,8 +18,14 @@ const STORAGE_KEY = 'np:seen';
 export default function pingVisitor() {
   if (!ENDPOINT || ENDPOINT.includes('<your-subdomain>')) return;
 
-  // Don't notify on local development runs.
-  if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
+  // Don't notify on local development runs, including a phone on the same
+  // network opening the laptop's dev server by its local IP address.
+  const host = window.location.hostname;
+  if (
+    host === 'localhost' || host === '127.0.0.1' ||
+    /^10\./.test(host) || /^192\.168\./.test(host) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+  ) {
     return;
   }
 

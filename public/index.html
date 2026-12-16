@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <link rel="icon" href="%PUBLIC_URL%/favicon.ico" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#080f0d" />
+    <meta name="theme-color" content="#09090b" />
     <title>Nishant Chaudhary - Forward Deployed AI Engineer & Full-Stack Engineer</title>
     <meta
       name="description"
@@ -42,9 +42,17 @@
     <link rel="apple-touch-icon" href="%PUBLIC_URL%/logo192.png" />
     <link rel="manifest" href="%PUBLIC_URL%/manifest.json" />
 
+    <!-- Fonts for both versions of the site (the original and the calmer one), so
+         switching between them never waits on a font or swaps typefaces mid-reveal. -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=IBM+Plex+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@300;400;500;700&family=Syne:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
     <!-- Paint the dark background immediately (no white flash) and style the boot loader. -->
     <style>
-      html, body { background: #080f0d; margin: 0; }
+      html, body { background: #09090b; margin: 0; }
+      /* No grey or blue flash on tap (Android Chrome, iOS Safari); taps get their own feedback. */
+      html { -webkit-tap-highlight-color: transparent; }
       .boot {
         min-height: 100vh;
         display: flex;
