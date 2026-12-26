@@ -61,14 +61,14 @@ const useTheme = () => useContext(ThemeContext);
 
 const themes = {
   dark: {
-    bg: "#080f0d", // oklch(16% 0.012 175): dark tinted toward the mint, not zinc
+    bg: "#09090b", // the same neutral as the original site
     surface: "rgba(255,255,255,0.02)",
     surfaceHover: "rgba(255,255,255,0.05)",
     border: "rgba(255,255,255,0.06)",
     borderHover: "rgba(255,255,255,0.15)",
-    text: "#e9f0ee", // oklch(95% 0.008 175)
-    textSecondary: "rgba(233,240,238,0.62)",
-    textMuted: "rgba(233,240,238,0.5)",
+    text: "#ffffff",
+    textSecondary: "rgba(255,255,255,0.6)",
+    textMuted: "rgba(255,255,255,0.5)",
     textHeader: "rgba(255,255,255,0.9)",
     accent: "#00ffc8",
     accent2: "#8f9bb3",
@@ -78,16 +78,16 @@ const themes = {
     glow1: "rgba(0,255,200,",
     glow2: "rgba(120,80,255,",
     cardBg: "rgba(255,255,255,0.02)",
-    navBg: "rgba(8,15,13,0.85)",
+    navBg: "rgba(9,9,11,0.85)",
     selection: "#00ffc840",
   },
   light: {
-    bg: "#f1f7f5", // oklch(97% 0.007 175)
+    bg: "#f5f5f0",
     surface: "rgba(0,0,0,0.02)",
     surfaceHover: "rgba(0,0,0,0.05)",
     border: "rgba(0,0,0,0.08)",
     borderHover: "rgba(0,0,0,0.2)",
-    text: "#141d1a", // oklch(22% 0.014 175)
+    text: "#1a1a2e",
     textSecondary: "rgba(0,0,0,0.6)",
     textMuted: "rgba(0,0,0,0.55)",
     textHeader: "rgba(255,255,255,0.9)",
@@ -99,7 +99,7 @@ const themes = {
     glow1: "rgba(0,153,122,",
     glow2: "rgba(90,48,204,",
     cardBg: "rgba(255,255,255,0.7)",
-    navBg: "rgba(241,247,245,0.85)",
+    navBg: "rgba(245,245,240,0.85)",
     selection: "#00997a40",
   },
 };
@@ -1566,7 +1566,7 @@ const Terminal = ({ open, onClose, scrollTo, toggleTheme, toggleMotion }) => {
           style={{
             flex: 1, background: "none", border: "none", outline: "none",
             fontFamily: "'JetBrains Mono', monospace",
-            fontSize: "13px", color: "#e9f0ee",
+            fontSize: "13px", color: "#ffffff",
             caretColor: "#00ffc8",
           }}
         />
@@ -1590,7 +1590,7 @@ const MotionHint = ({ onDone }) => {
       animate={motionOK}
       isMobile={isMobile}
       font="'IBM Plex Sans', sans-serif"
-      colors={{ accent: t.accent, bg: mode === "dark" ? "#0f1a17" : "#ffffff", border: t.borderHover, text: t.text, muted: t.textSecondary }}
+      colors={{ accent: t.accent, bg: mode === "dark" ? "#131316" : "#ffffff", border: t.borderHover, text: t.text, muted: t.textSecondary }}
     />
   );
 };
@@ -1907,7 +1907,7 @@ export default function NewSite({ onSwitchSite, showMotionHint, onMotionHintDone
     fontSize: "15px", fontWeight: 600,
     padding: isMobile ? "12px 20px" : "13px 24px",
     borderRadius: "8px",
-    background: t.accent, color: mode === "dark" ? "#080f0d" : "#f1f7f5",
+    background: t.accent, color: mode === "dark" ? "#09090b" : "#f5f5f0",
     textDecoration: "none", transition: "opacity 0.2s, transform 160ms var(--ease-out)",
     display: "inline-flex", alignItems: "center", gap: "10px",
   };
@@ -2126,7 +2126,7 @@ export default function NewSite({ onSwitchSite, showMotionHint, onMotionHintDone
         {compactNav && mobileMenuOpen && (
           <div style={{
             position: "fixed", inset: 0, zIndex: 140,
-            background: mode === "dark" ? "rgba(8,15,13,0.95)" : "rgba(241,247,245,0.95)",
+            background: mode === "dark" ? "rgba(9,9,11,0.95)" : "rgba(245,245,240,0.95)",
             backdropFilter: "blur(20px)",
             display: "flex", flexDirection: "column",
             alignItems: "center", justifyContent: "center", gap: "32px",

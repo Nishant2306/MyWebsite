@@ -80,6 +80,7 @@ export default function SwitchHint({ title, detail, action, auto = true, onDone,
       {(shown || present) && (
         <div
           className="switch-hint"
+          data-cursor-target
           onClick={action ? undefined : close}
           onPointerEnter={(e) => { if (e.pointerType === "mouse") setHeld(true); }}
           onPointerLeave={(e) => { if (e.pointerType === "mouse") { setHeld(false); if (!showing) { open(); closeSoon(); } } }}

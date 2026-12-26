@@ -48,8 +48,37 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=IBM+Plex+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@300;400;500;700&family=Syne:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
+    <!--
+      The original site's mouse, ready from the very first paint. While the page
+      loads, and until the mouse first moves, it is a plain cursor image with the
+      same shape; src/sites/BracketCursor.js then takes over. The calm site (same
+      choice as pickInitial in src/App.js), touch screens and reduced motion keep
+      the normal cursor.
+    -->
+    <script>
+      (function () {
+        try {
+          var on = function (q) { return window.matchMedia(q).matches; };
+          var site = null, motion = null;
+          try { site = localStorage.getItem("site"); motion = localStorage.getItem("motion"); } catch (e) {}
+          var calm = site === "calm" || (site !== "classic" && motion === "off");
+          // Where the mouse is, once it has moved: the bracket mouse starts from here.
+          var at = function (e) { if (e.pointerType === "mouse") window.__mouseAt = { x: e.clientX, y: e.clientY }; };
+          window.addEventListener("pointermove", at, { passive: true });
+          document.documentElement.addEventListener("mouseleave", function () { window.__mouseAt = null; });
+          if (!calm && on("(hover: hover) and (pointer: fine)") &&
+              !on("(prefers-reduced-motion: reduce)") && !on("(forced-colors: active)")) {
+            document.documentElement.classList.add("bracket-rest");
+          }
+        } catch (e) {}
+      })();
+    </script>
+
     <!-- Paint the dark background immediately (no white flash) and style the boot loader. -->
     <style>
+      html.bracket-rest, html.bracket-rest * {
+        cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' fill='none'%3E%3Cpath d='M3 10V3h7M22 3h7v7M29 22v7h-7M10 29H3v-7' stroke='%2309090b' stroke-width='4' stroke-opacity='.55'/%3E%3Cpath d='M3 10V3h7M22 3h7v7M29 22v7h-7M10 29H3v-7' stroke='%2300ffc8' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4.4' fill='%2309090b'/%3E%3Ccircle cx='16' cy='16' r='2.8' fill='%2300ffc8'/%3E%3C/svg%3E") 16 16, auto !important;
+      }
       html, body { background: #09090b; margin: 0; }
       /* No grey or blue flash on tap (Android Chrome, iOS Safari); taps get their own feedback. */
       html { -webkit-tap-highlight-color: transparent; }
@@ -94,7 +123,6 @@
         "@context": "https://schema.org",
         "@type": "ProfilePage",
         "dateModified": "2026-12-26",
-        "mainEntityOfPage": "https://nishcodes.com/",
         "mainEntity": {
           "@type": "Person",
           "@id": "https://nishcodes.com/#nishant-chaudhary",
