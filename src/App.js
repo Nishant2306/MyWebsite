@@ -37,11 +37,11 @@ const prefersReduced = () =>
 
 function pickInitial() {
   const saved = read(SITE_KEY);
-  if (saved === "classic" || saved === "calm") return { site: saved, fromDevice: false };
+  if (saved === "classic" || saved === "calm") return { site: saved, chosen: true };
   // Visitors who paused the old site's animations before keep the calm one.
-  if (read("motion") === "off") return { site: "calm", fromDevice: false };
-  if (prefersReduced()) return { site: "calm", fromDevice: true };
-  return { site: "classic", fromDevice: false };
+  if (read("motion") === "off") return { site: "calm", chosen: true };
+  if (prefersReduced()) return { site: "calm", chosen: false };
+  return { site: "classic", chosen: false };
 }
 
 // The section nearest the top of the screen, and how far down it sits.
@@ -79,7 +79,10 @@ export default function App() {
   const [initial] = useState(pickInitial);
   const [site, setSite] = useState(initial.site);
   const [sites, setSites] = useState(() => ({ ...cache }));
-  const [hint, setHint] = useState(() => initial.fromDevice && read(HINT_KEY) !== "1");
+  // The note about the switch. The classic site shows it briefly on every load;
+  // the calm site shows it once, to visitors sent there by their device setting.
+  const [hint, setHint] = useState(() =>
+    initial.site === "classic" || (!initial.chosen && read(HINT_KEY) !== "1"));
   const busy = useRef(false);
 
   // Load the first site now, and the other one (code and fonts) as soon as the
@@ -113,9 +116,9 @@ export default function App() {
   }, [site]);
 
   const dismissHint = useCallback(() => {
-    write(HINT_KEY, "1");
+    if (site === "calm") write(HINT_KEY, "1");
     setHint(false);
-  }, []);
+  }, [site]);
 
   const switchSite = useCallback(async (origin) => {
     if (busy.current) return;
@@ -196,9 +199,7 @@ export default function App() {
         html.site-switching::view-transition-old(root) { z-index: 1; }
         html.site-switching::view-transition-new(root) { z-index: 2; }
       `}</style>
-      {!Current ? <Boot /> : site === "classic" ? (
-        <Current onSwitchSite={switchSite} />
-      ) : (
+      {!Current ? <Boot /> : (
         <Current onSwitchSite={switchSite} showMotionHint={hint} onMotionHintDone={dismissHint} />
       )}
     </>

@@ -106,7 +106,6 @@ export default function SiteSwitchButton({ label, ariaLabel, icon, onActivate, i
       data-site-switch
       className="site-switch"
       aria-label={ariaLabel}
-      title={label}
       onClick={onClick}
       onPointerEnter={(e) => { if (e.pointerType === "mouse") { hovering.current = true; setOpen(true); } }}
       onPointerLeave={(e) => {

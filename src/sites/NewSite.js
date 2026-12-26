@@ -47,6 +47,7 @@ import { RocketIcon, ClockIcon, BrainIcon, BoxIcon, StarBadgeIcon, ChartIcon, Gr
 import resumePdf from "../assets/resume.pdf";
 import { whenSettled } from "./settle";
 import SiteSwitchButton from "./SiteSwitchButton";
+import SwitchHint from "./SwitchHint";
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
 // Imported so the bundler emits it as static/media/resume.<contenthash>.pdf.
@@ -1580,45 +1581,17 @@ const MotionHint = ({ onDone }) => {
   const { mode, motionOK } = useTheme();
   const t = themes[mode];
   const { isMobile } = useResponsive();
-  const [shown, setShown] = useState(false);
-  useEffect(() => {
-    const id = setTimeout(() => setShown(true), 1400);
-    const onKey = (e) => { if (e.key === "Escape") onDone(); };
-    window.addEventListener("keydown", onKey);
-    return () => { clearTimeout(id); window.removeEventListener("keydown", onKey); };
-  }, [onDone]);
-  if (!shown) return null;
   return (
-    <div role="status" style={{
-      position: "fixed", zIndex: 121,
-      left: isMobile ? "14px" : "20px", bottom: isMobile ? "62px" : "70px",
-      width: isMobile ? "calc(100vw - 28px)" : "320px", boxSizing: "border-box",
-      padding: "16px 18px 14px",
-      background: mode === "dark" ? "#0f1a17" : "#ffffff",
-      border: `1px solid ${t.borderHover}`, borderRadius: "14px",
-      boxShadow: "0 12px 32px rgba(0,0,0,0.35)",
-      fontFamily: "'IBM Plex Sans', sans-serif",
-      animation: motionOK ? "hintIn 320ms var(--ease-out)" : "none",
-    }}>
-      <p style={{ margin: 0, fontSize: "14px", lineHeight: 1.55, color: t.text }}>
-        You're seeing the calm version of this site, because your device asks for less motion.
-      </p>
-      <p style={{ margin: "6px 0 12px", fontSize: "14px", lineHeight: 1.55, color: t.textSecondary }}>
-        There's a livelier version too. The button below switches to it, and back, whenever you like.
-      </p>
-      <button className="press" onClick={onDone} style={{
-        background: "none", border: `1px solid ${t.border}`, borderRadius: "8px",
-        color: t.text, fontFamily: "inherit", fontSize: "13px", fontWeight: 500,
-        padding: "7px 14px", cursor: "pointer",
-        transition: "border-color 160ms var(--ease-out), transform 160ms var(--ease-out)",
-      }}>Got it</button>
-      <span aria-hidden="true" style={{
-        position: "absolute", left: "14px", bottom: "-6px", width: "10px", height: "10px",
-        background: mode === "dark" ? "#0f1a17" : "#ffffff",
-        borderRight: `1px solid ${t.borderHover}`, borderBottom: `1px solid ${t.borderHover}`,
-        transform: "rotate(45deg)",
-      }} />
-    </div>
+    <SwitchHint
+      title="You're seeing the calm version of this site, because your device asks for less motion."
+      detail="There's a livelier version too. The button below switches to it, and back, whenever you like."
+      action="Got it"
+      onDone={onDone}
+      animate={motionOK}
+      isMobile={isMobile}
+      font="'IBM Plex Sans', sans-serif"
+      colors={{ accent: t.accent, bg: mode === "dark" ? "#0f1a17" : "#ffffff", border: t.borderHover, text: t.text, muted: t.textSecondary }}
+    />
   );
 };
 
@@ -1986,10 +1959,6 @@ export default function NewSite({ onSwitchSite, showMotionHint, onMotionHintDone
           :root {
             --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
             --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
-          }
-          @keyframes hintIn {
-            from { opacity: 0; transform: translateY(6px); }
-            to { opacity: 1; transform: none; }
           }
           @keyframes menuFade { from { opacity: 0; } to { opacity: 1; } }
           @keyframes menuItemIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
