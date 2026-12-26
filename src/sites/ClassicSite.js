@@ -42,6 +42,7 @@ import { RocketIcon, ClockIcon, BrainIcon, BoxIcon, StarBadgeIcon, ChartIcon, Gr
 import resumePdf from "../assets/resume.pdf";
 import { useSettled, whenSettled } from "./settle";
 import SiteSwitchButton from "./SiteSwitchButton";
+import SwitchHint from "./SwitchHint";
 // Imported so the bundler emits it as static/media/resume.<contenthash>.pdf.
 // The hash changes whenever the file does, so a new resume is never served
 // from a stale browser or CDN cache. prebuild also copies it to
@@ -1975,7 +1976,7 @@ const Terminal = ({ open, onClose, scrollTo, toggleTheme, toggleMotion }) => {
 
 // The full, animated site. Its corner button switches to the calmer redesign
 // (NewSite) without a reload; the shell in App.js runs the transition.
-export default function ClassicSite({ onSwitchSite }) {
+export default function ClassicSite({ onSwitchSite, showMotionHint, onMotionHintDone }) {
   const [mode, setMode] = useState("dark");
   const [activeSection, setActiveSection] = useState("hero");
   const [scrollY, setScrollY] = useState(0);
@@ -1993,8 +1994,9 @@ export default function ClassicSite({ onSwitchSite }) {
 
   const toggle = useCallback(() => setMode(m => m === "dark" ? "light" : "dark"), []);
   const toggleMotion = useCallback((e) => {
+    if (onMotionHintDone) onMotionHintDone();
     if (onSwitchSite) onSwitchSite(e && e.clientX ? { x: e.clientX, y: e.clientY } : null);
-  }, [onSwitchSite]);
+  }, [onSwitchSite, onMotionHintDone]);
   const t = themes[mode];
 
   useEffect(() => {
@@ -2221,6 +2223,18 @@ export default function ClassicSite({ onSwitchSite }) {
           font="'Space Grotesk', sans-serif"
           colors={{ accent: t.accent, border: t.border, bg: t.navBg, text: t.textSecondary }}
         />
+        <SwitchHint
+          title="Too much motion?"
+          detail="The button below switches to a calmer version of this site."
+          auto={!!showMotionHint}
+          onDone={onMotionHintDone}
+          delay={2000}
+          autoHide={4500}
+          onHover
+          isMobile={isMobile}
+          font="'Space Grotesk', sans-serif"
+          colors={{ accent: t.accent, bg: mode === "dark" ? "#131316" : "#ffffff", border: t.borderHover, text: t.text, muted: t.textSecondary }}
+        />
         {isDesktop && (
           <nav style={{
             position: "fixed", right: "32px", top: "50%",
@@ -2364,7 +2378,7 @@ export default function ClassicSite({ onSwitchSite }) {
                 fontFamily: "'JetBrains Mono', monospace",
                 fontSize: isMobile ? "11px" : "13px", color: t.accent,
                 letterSpacing: isMobile ? "2px" : "4px", textTransform: "uppercase", marginBottom: "24px",
-              }}>&lt; Hello World /&gt;</div>
+              }}>Building AI products end to end</div>
             </div>
 
             <div style={{
