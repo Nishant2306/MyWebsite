@@ -43,6 +43,7 @@ import resumePdf from "../assets/resume.pdf";
 import { useSettled, whenSettled } from "./settle";
 import SiteSwitchButton from "./SiteSwitchButton";
 import SwitchHint from "./SwitchHint";
+import BracketCursor from "./BracketCursor";
 // Imported so the bundler emits it as static/media/resume.<contenthash>.pdf.
 // The hash changes whenever the file does, so a new resume is never served
 // from a stale browser or CDN cache. prebuild also copies it to
@@ -710,6 +711,7 @@ const SkillOrb = ({ name, color, isMobile }) => {
 
   return (
     <div
+      data-cursor-target
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       style={{
@@ -790,6 +792,7 @@ const StatCard = ({ value, suffix, label, isMobile }) => {
 
   return (
     <div
+      data-cursor-target
       ref={ref}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
@@ -868,6 +871,7 @@ const TimelineCard = ({ role, company, period, location, bullets, tech }) => {
 
   return (
     <div
+      data-cursor-target
       ref={cardRef}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
@@ -1087,7 +1091,7 @@ const ProjectCard = ({ title, tech, bullets, icon, date, link, live }) => {
       {inner}
     </a>
   ) : (
-    <div style={cardStyle} {...events}>
+    <div data-cursor-target style={cardStyle} {...events}>
       {inner}
     </div>
   );
@@ -1539,6 +1543,7 @@ const CommandPalette = ({ open, onClose, actions }) => {
           {filtered.map((a, i) => (
             <div
               key={a.id}
+              data-cursor-target
               onClick={() => run(a)}
               onMouseEnter={() => setSelected(i)}
               style={{
@@ -2214,6 +2219,7 @@ export default function ClassicSite({ onSwitchSite, showMotionHint, onMotionHint
           toggleTheme={toggle}
           toggleMotion={toggleMotion}
         />
+        <BracketCursor accent={t.accent} halo={t.bg} />
         <SiteSwitchButton
           label="Reduce animation"
           ariaLabel="Reduce animation: switch to the calmer version of this site"
@@ -2541,7 +2547,7 @@ export default function ClassicSite({ onSwitchSite, showMotionHint, onMotionHint
               marginBottom: isMobile ? "32px" : "48px",
             }}>
               {["AI Systems", "Distributed Systems", "Developer Infrastructure"].map((tag, i) => (
-                <span key={i} style={{
+                <span key={i} data-cursor-target style={{
                   fontFamily: "'JetBrains Mono', monospace",
                   fontSize: "10px", letterSpacing: "1.5px", textTransform: "uppercase",
                   color: t.textSecondary,
@@ -2783,7 +2789,7 @@ export default function ClassicSite({ onSwitchSite, showMotionHint, onMotionHint
           </FadeInSection>
 
           <FadeInSection delay={0.15}>
-            <div style={{
+            <div data-cursor-target style={{
               position: "relative",
               padding: isMobile ? "28px 20px" : "48px",
               borderRadius: isMobile ? "16px" : "24px",
@@ -3091,7 +3097,7 @@ export default function ClassicSite({ onSwitchSite, showMotionHint, onMotionHint
             gap: "24px",
           }}>
             <FadeInSection delay={0.1}>
-              <div style={{
+              <div data-cursor-target style={{
                 padding: isMobile ? "24px 20px" : "32px",
                 borderRadius: "16px",
                 border: `1px solid ${t.border}`, background: t.cardBg,
@@ -3117,7 +3123,7 @@ export default function ClassicSite({ onSwitchSite, showMotionHint, onMotionHint
               </div>
             </FadeInSection>
             <FadeInSection delay={0.2}>
-              <div style={{
+              <div data-cursor-target style={{
                 padding: isMobile ? "24px 20px" : "32px",
                 borderRadius: "16px",
                 border: `1px solid ${t.border}`, background: t.cardBg,
