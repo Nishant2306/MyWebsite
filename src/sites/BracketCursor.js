@@ -12,6 +12,12 @@ const REST = 13;      // half the size of the brackets when nothing is targeted
 const GAP = 7;        // space between a target and the brackets around it
 const TRAIL_MS = 600;
 const HOLD_MS = 90;   // stay on a target while crossing the gap to the next one
+// How briskly the brackets close on a target, and how gently they come back to
+// the mouse once they let go (a higher number is quicker).
+const LOCK = 24, RELEASE = 9;
+
+// In the header the glass already marks the section, so there the brackets fold
+// away into a soft light behind the names.
 
 // After a refresh the browser shows its own arrow, and won't say where the mouse
 // is, until it moves. So the last position is kept across the refresh and the
@@ -71,7 +77,12 @@ export default function BracketCursor({ accent, halo }) {
     const root = document.documentElement;
     let w = 0, h = 0, raf = 0, last = 0;
     let p = null, target = null, overText = false, press = 0, held = false, recheck = false;
-    let box = null, trail = [], leftAt = 0, held0 = null, to0 = null;
+    let box = null, trail = [], leftAt = 0;
+    let inNav = false, nav = 0, over = 0, checked = 0, drawn = "", lit = ""; // nav: 0 on the page, 1 in the header
+    const glow = document.createElement("div");
+    glow.setAttribute("aria-hidden", "true");
+    glow.style.cssText = "position:absolute;left:0;top:0;width:80px;height:80px;z-index:-1;pointer-events:none;opacity:0";
+    let key = null, follow = null, off = null, vel = null;
     root.classList.add("bracket-cursor");
     // The mouse already moved while the page was loading: carry on from there.
     // Otherwise the browser's arrow is still showing, and p, if there is one, is
@@ -84,11 +95,13 @@ export default function BracketCursor({ accent, halo }) {
       w = window.innerWidth; h = window.innerHeight;
       canvas.width = w * d; canvas.height = h * d;
       ctx.setTransform(d, 0, 0, d, 0, 0);
+      drawn = "";
       wake();
     };
 
     const look = (el) => {
       overText = !!(el && el.closest && el.closest(TEXT));
+      inNav = !!(el && el.closest && el.closest("header"));
       const next = (!overText && el && el.closest && el.closest(TARGETS)) || null;
       if (next || overText) { target = next; leftAt = 0; }
       else if (target && !leftAt) leftAt = performance.now();
@@ -112,16 +125,69 @@ export default function BracketCursor({ accent, halo }) {
       return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
     };
 
+    // The light in the header. Returns true while it is still changing.
+    const drawLight = (c, dt) => {
+      const onName = inNav && target && target.isConnected ? 1 : 0;
+      over += (onName - over) * (1 - Math.exp(-dt / 90));
+      const bar = document.querySelector("header");
+      if (!bar) return false;
+      if (glow.parentNode !== bar) bar.prepend(glow);
+      const r = bar.getBoundingClientRect(), size = 26 + over * 12 - press * 6;
+      glow.style.opacity = nav;
+      glow.style.transform = `translate(${p.x - r.left - 40}px, ${p.y - r.top - 40}px) scale(${size / 40})`;
+      if (lit !== c.accent) {
+        lit = c.accent;
+        glow.style.background = `radial-gradient(circle closest-side, ${c.accent}73, ${c.accent}33 45%, ${c.accent}00)`;
+      }
+      return Math.abs(onName - over) > 0.01;
+    };
+
     const draw = (now) => {
       raf = 0;
       const dt = Math.min(50, now - (last || now - 16)); last = now;
-      ctx.clearRect(0, 0, w, h);
-      if (!p) { last = 0; return; }
-      if (recheck) { recheck = false; look(document.elementFromPoint(p.x, p.y)); }
+      if (!p) { ctx.clearRect(0, 0, w, h); drawn = ""; last = 0; nav = 0; glow.style.opacity = 0; return; }
+      // Finding what is under the mouse is slow, so not on every frame of a scroll.
+      if (recheck && now - checked > 80) { recheck = false; checked = now; look(document.elementFromPoint(p.x, p.y)); }
       if (leftAt && now - leftAt > HOLD_MS) { target = null; leftAt = 0; }
       const c = colors.current;
 
+      press += ((held ? 1 : 0) - press) * (1 - Math.exp(-dt / 45));
+      nav += ((inNav ? 1 : 0) - nav) * (1 - Math.exp(-dt / 80));
+      if (Math.abs((inNav ? 1 : 0) - nav) < 0.005) nav = inNav ? 1 : 0;
+      const hit = inNav ? null : targetBox();
+      const s = (REST - press * 4) * (1 - nav * 0.6);
+      // While waiting, centre on the arrow's body rather than on its tip.
+      const cx0 = p.x + (waiting ? 5 : 0), cy0 = p.y + (waiting ? 8 : 0);
+      if (!box || !follow) follow = { x: cx0, y: cy0 };
+      const f28 = 1 - Math.exp(-dt / 28);
+      follow.x += (cx0 - follow.x) * f28; follow.y += (cy0 - follow.y) * f28;
+      let moving = (nav > 0 && nav < 1) || Math.hypot(cx0 - follow.x, cy0 - follow.y) > 0.1;
+      const to = hit || { x: follow.x - s, y: follow.y - s, w: s * 2, h: s * 2 };
+      // The brackets are drawn as an offset from where they belong, and that offset
+      // is a spring without bounce. They stay attached to a card that scrolls or to
+      // a moving mouse, and always start and stop softly.
+      const FIELDS = ["x", "y", "w", "h"], now0 = hit ? target : null;
+      if (!box) { box = { ...to }; off = { x: 0, y: 0, w: 0, h: 0 }; vel = { ...off }; key = now0; }
+      if (key !== now0) { key = now0; for (const f of FIELDS) off[f] = box[f] - to[f]; }
+      const q = hit ? LOCK : RELEASE, sec = dt / 1000, decay = Math.exp(-q * sec);
+      for (const f of FIELDS) {
+        const a = vel[f] + q * off[f];
+        off[f] = (off[f] + a * sec) * decay;
+        vel[f] = (vel[f] - q * a * sec) * decay;
+        if (Math.abs(off[f]) > 0.1 || Math.abs(vel[f]) > 1) moving = true;
+        else { off[f] = 0; vel[f] = 0; }
+        box[f] = to[f] + off[f];
+      }
+
+      if (nav > 0) { if (drawLight(c, dt)) moving = true; } else { over = 0; glow.style.opacity = 0; }
+
+      // Holding still on a target, nothing changes: leave the last picture up.
       trail = trail.filter((o) => now - o.t < TRAIL_MS);
+      const wanted = [box.x, box.y, box.w, box.h, p.x, p.y, nav, press, overText, waiting, c.accent, c.halo]
+        .map((v) => (typeof v === "number" ? v.toFixed(2) : v)).join();
+      const same = !trail.length && !morph && wanted === drawn;
+      drawn = wanted;
+      if (!same) ctx.clearRect(0, 0, w, h);
       ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = c.accent;
       for (let i = 1; i < trail.length; i++) {
         const a = 1 - (now - trail[i].t) / TRAIL_MS;
@@ -130,32 +196,17 @@ export default function BracketCursor({ accent, halo }) {
       }
       ctx.globalAlpha = 1;
 
-      press += ((held ? 1 : 0) - press) * (1 - Math.exp(-dt / 45));
-      const hit = targetBox();
-      const s = REST - press * 4;
-      // While waiting, centre on the arrow's body rather than on its tip.
-      const cx0 = p.x + (waiting ? 5 : 0), cy0 = p.y + (waiting ? 8 : 0);
-      const to = hit || { x: cx0 - s, y: cy0 - s, w: s * 2, h: s * 2 };
-      if (!box) box = { ...to };
-      // Once on a target, move exactly with it when the page scrolls or it lifts.
-      if (hit && held0 === target) for (const f of ["x", "y", "w", "h"]) box[f] += to[f] - to0[f];
-      held0 = hit ? target : null; to0 = to;
-      const k = 1 - Math.exp(-dt / (hit ? 65 : 28));
-      let moving = false;
-      for (const f of ["x", "y", "w", "h"]) {
-        box[f] += (to[f] - box[f]) * k;
-        if (Math.abs(to[f] - box[f]) > 0.1) moving = true;
-      }
-
-      if (!overText) {
-        const L = hit ? 9 : 7, { x, y, w: bw, h: bh } = box;
+      if (!overText && !same) {
+        const show = 1 - nav;
+        const { x, y, w: bw, h: bh } = box, L = Math.max(3, Math.min(9, 7 + (Math.min(bw, bh) - REST * 2) / 10));
         ctx.beginPath();
         for (const [cx, cy, dx, dy] of [[x, y, 1, 1], [x + bw, y, -1, 1], [x, y + bh, 1, -1], [x + bw, y + bh, -1, -1]]) {
           ctx.moveTo(cx + dx * L, cy); ctx.lineTo(cx, cy); ctx.lineTo(cx, cy + dy * L);
         }
         // A thin outline in the page colour keeps it visible over anything.
-        ctx.strokeStyle = c.halo; ctx.lineWidth = 4; ctx.globalAlpha = 0.55; ctx.stroke();
-        ctx.globalAlpha = 1; ctx.strokeStyle = c.accent; ctx.lineWidth = 2; ctx.stroke();
+        ctx.strokeStyle = c.halo; ctx.lineWidth = 4; ctx.globalAlpha = 0.55 * show; ctx.stroke();
+        ctx.globalAlpha = show; ctx.strokeStyle = c.accent; ctx.lineWidth = 2; ctx.stroke();
+        ctx.globalAlpha = 1;
         const m = morph ? Math.min(1, (now - morph) / MORPH_MS) : 1;
         if (m < 1) {
           const e = m * m * (3 - 2 * m);
@@ -168,13 +219,15 @@ export default function BracketCursor({ accent, halo }) {
           moving = true;
         } else if (!waiting) {
           morph = 0;
+          ctx.globalAlpha = show;
           ctx.beginPath(); ctx.arc(p.x, p.y, 4.4, 0, 7); ctx.fillStyle = c.halo; ctx.fill();
           ctx.beginPath(); ctx.arc(p.x, p.y, DOT, 0, 7); ctx.fillStyle = c.accent; ctx.fill();
+          ctx.globalAlpha = 1;
         }
       }
 
       // Rest when nothing is changing; a target can still move under the mouse.
-      if (moving || trail.length || target || held || press > 0.01) wake(); else last = 0;
+      if (moving || trail.length || target || held || recheck || press > 0.01) wake(); else last = 0;
     };
     function wake() { if (!raf) raf = requestAnimationFrame(draw); }
 
@@ -187,7 +240,7 @@ export default function BracketCursor({ accent, halo }) {
       const moved = !p || p.x !== e.clientX || p.y !== e.clientY;
       p = { x: e.clientX, y: e.clientY };
       look(e.target);
-      if (!overText && moved) trail.push({ ...p, t: performance.now() });
+      if (!overText && !inNav && moved) trail.push({ ...p, t: performance.now() });
       wake();
     };
     const hide = () => { p = null; spot = null; waiting = false; trail = []; target = null; leftAt = 0; held = false; wake(); };
@@ -221,6 +274,7 @@ export default function BracketCursor({ accent, halo }) {
     return () => {
       cancelAnimationFrame(raf);
       clearInterval(watch);
+      glow.remove();
       root.classList.remove("bracket-cursor", "bracket-rest");
       window.removeEventListener("resize", resize);
       window.removeEventListener("pointermove", onMove);

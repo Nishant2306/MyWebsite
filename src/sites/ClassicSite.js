@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo, createContext, useContext } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo, createContext, useContext, cloneElement, memo } from "react";
 import { FaJava, FaAmazon, FaMicrosoft, FaGithub, FaLinkedinIn, FaFileAlt, FaEnvelope, FaPhoneAlt, FaPaperPlane, FaPause, FaTerminal } from "react-icons/fa";
 import { LaptopVisual, InternVisual3D, FaceVisual, RobotVisual } from "../components/ExperienceVisuals";
 import {
@@ -44,6 +44,8 @@ import { useSettled, whenSettled } from "./settle";
 import SiteSwitchButton from "./SiteSwitchButton";
 import SwitchHint from "./SwitchHint";
 import BracketCursor from "./BracketCursor";
+import GlassNav from "./GlassNav";
+import { useOnScreen, useSignatureRest } from "./rest";
 // Imported so the bundler emits it as static/media/resume.<contenthash>.pdf.
 // The hash changes whenever the file does, so a new resume is never served
 // from a stale browser or CDN cache. prebuild also copies it to
@@ -109,11 +111,12 @@ const useResponsive = () => {
     isMobile: width < 640,
     isTablet: width >= 640 && width < 1024,
     isDesktop: width >= 1024,
+    compactNav: width < 900,
     width,
   };
 };
 
-const InteractiveBackground = () => {
+const InteractiveBackground = memo(() => {
   const canvasRef = useRef(null);
   const animRef = useRef(null);
   const mouseRef = useRef({ clientX: -1000, clientY: -1000, px: -1000, py: -1000, speed: 0 });
@@ -129,11 +132,12 @@ const InteractiveBackground = () => {
     let particles = [];
     let ripples = [];
     let meteors = [];
-    let attractors = [];
     let frame = 0;
-    const PARTICLE_COUNT = isMobile ? 50 : 140;
+    const PARTICLE_COUNT = isMobile ? 50 : 40;
+    const LINKS = isMobile ? 30 : 8; // how many others each one may connect to
     const MAX_TRAIL = 30;
     const MAX_RIPPLES = 8;
+    const CLEAR = 170; // particles drift out of this much space around the mouse
 
     // Particles, ripples and the cursor trail all live in *document* space.
     // The canvas itself only ever covers the viewport and is fixed to it; draw()
@@ -150,8 +154,9 @@ const InteractiveBackground = () => {
       const vw = document.documentElement.clientWidth;
       const vh = window.innerHeight;
 
-      canvas.width = vw;
-      canvas.height = vh;
+      // Setting a canvas's size throws its picture away, even to the same size.
+      if (canvas.width !== vw) canvas.width = vw;
+      if (canvas.height !== vh) canvas.height = vh;
       // Pin the CSS box to the bitmap so the surface is never scaled.
       canvas.style.width = `${vw}px`;
       canvas.style.height = `${vh}px`;
@@ -173,19 +178,8 @@ const InteractiveBackground = () => {
         color: Math.random() > 0.5 ? 1 : 2,
         phase: Math.random() * Math.PI * 2,
         freq: 0.005 + Math.random() * 0.01,
-        orbitRadius: 0,
-        orbitAngle: Math.random() * Math.PI * 2,
+        heading: Math.random() * Math.PI * 2,
         trail: [],
-      });
-    }
-
-    for (let i = 0; i < (isMobile ? 2 : 5); i++) {
-      attractors.push({
-        x: Math.random() * field.w,
-        y: Math.random() * field.h,
-        strength: 0.02 + Math.random() * 0.03,
-        radius: 200 + Math.random() * 200,
-        phase: Math.random() * Math.PI * 2,
       });
     }
 
@@ -314,49 +308,30 @@ const InteractiveBackground = () => {
       });
       meteors = meteors.filter(m => m.life > 0 && m.x > -200 && m.x < field.w + 200);
 
-      const connectionMaxCheck = isMobile ? 80 : particles.length;
+      // The page is many screens tall, so on a computer the particles live just
+      // around the part being read: about 28 of them on screen at any time.
+      const vh = canvas.height, viewTop = window.scrollY;
+      const bandH = isMobile ? field.h + 100 : vh * 1.4;
+      const bandTop = isMobile ? -50 : viewTop - vh * 0.2;
+
       particles.forEach((p, i) => {
         p.r = Math.max(0.1, p.baseR + Math.sin(frame * p.freq + p.phase) * 1);
 
-        attractors.forEach(a => {
-          a.phase += 0.001;
-          const ax = a.x + Math.sin(a.phase) * 100;
-          const ay = a.y + Math.cos(a.phase * 0.7) * 100;
-          const dx = ax - p.x;
-          const dy = ay - p.y;
-          const dist = Math.sqrt(dx * dx + dy * dy);
-          if (dist < a.radius && dist > 10) {
-            const force = a.strength * (1 - dist / a.radius);
-            p.vx += (dx / dist) * force;
-            p.vy += (dy / dist) * force;
-          }
-        });
+        // Each particle wanders on its own: its heading turns a little at random.
+        p.heading += (Math.random() - 0.5) * 0.3;
+        p.vx += Math.cos(p.heading) * 0.008;
+        p.vy += Math.sin(p.heading) * 0.008;
 
         const dx = mx - p.x;
         const dy = my - p.y;
         const dist = Math.sqrt(dx * dx + dy * dy);
-
-        if (dist < 300 && dist > 5) {
-          const force = 0.15 * (1 - dist / 300);
-          p.vx += (dx / dist) * force;
-          p.vy += (dy / dist) * force;
-          const perpX = -dy / dist;
-          const perpY = dx / dist;
-          p.vx += perpX * force * 0.5;
-          p.vy += perpY * force * 0.5;
-          if (dist < 80) {
-            p.orbitRadius = dist;
-            p.orbitAngle += 0.03;
-            const targetX = mx + Math.cos(p.orbitAngle) * p.orbitRadius;
-            const targetY = my + Math.sin(p.orbitAngle) * p.orbitRadius;
-            p.vx += (targetX - p.x) * 0.02;
-            p.vy += (targetY - p.y) * 0.02;
-          }
+        if (dist < CLEAR && dist > 0) {
+          const push = 0.12 * (1 - dist / CLEAR);
+          p.vx -= (dx / dist) * push;
+          p.vy -= (dy / dist) * push;
         }
-
-        if (dist < 100 && mSpeed > 8 && Math.random() < 0.02) {
-          addRipple(p.x, p.y, 80);
-        }
+        // The mouse can outrun them, so any it lands on also fade out up close.
+        const near = Math.min(1, Math.max(0, (dist - 45) / 75));
 
         p.vx *= 0.985;
         p.vy *= 0.985;
@@ -370,21 +345,26 @@ const InteractiveBackground = () => {
         p.x += p.vx;
         p.y += p.vy;
 
-        if (p.x < -50) p.x = field.w + 50;
-        if (p.x > field.w + 50) p.x = -50;
-        if (p.y < -50) p.y = field.h + 50;
-        if (p.y > field.h + 50) p.y = -50;
+        // Anything leaving one side comes back on the other, out of sight.
+        const outX = p.x < -50 || p.x > field.w + 50;
+        const outY = p.y < bandTop || p.y > bandTop + bandH;
+        if (outX) p.x = p.x < -50 ? field.w + 50 : -50;
+        if (outY) p.y = bandTop + ((((p.y - bandTop) % bandH) + bandH) % bandH);
+        if (outX || outY) p.trail = [];
+
+        // Nothing below shows for one that is off screen.
+        if (p.y < viewTop - 150 || p.y > viewTop + vh + 150) { p.trail = []; return; }
 
         p.trail.push({ x: p.x, y: p.y });
         if (p.trail.length > 8) p.trail.shift();
 
-        const glow = dist < 250 ? 1 - dist / 250 : 0;
-        const baseAlpha = 0.25 + Math.sin(frame * p.freq + p.phase) * 0.1;
+        const glow = dist < 250 ? (1 - dist / 250) * near : 0;
+        const baseAlpha = (0.25 + Math.sin(frame * p.freq + p.phase) * 0.1) * near;
         const colorStr = p.color === 1 ? t.particle1 : t.particle2;
 
         if (p.trail.length > 1 && speed > 0.5) {
           for (let ti = 1; ti < p.trail.length; ti++) {
-            const ta = (ti / p.trail.length) * 0.15;
+            const ta = (ti / p.trail.length) * 0.15 * near;
             ctx.beginPath();
             ctx.moveTo(p.trail[ti - 1].x, p.trail[ti - 1].y);
             ctx.lineTo(p.trail[ti].x, p.trail[ti].y);
@@ -395,27 +375,18 @@ const InteractiveBackground = () => {
         }
 
         ctx.beginPath();
-        ctx.arc(p.x, p.y, Math.max(0.1, p.r + glow * 4), 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, Math.max(0.1, p.r + glow * 2), 0, Math.PI * 2);
         ctx.fillStyle = `rgba(${colorStr},${baseAlpha + glow * 0.6})`;
         ctx.fill();
 
-        if (glow > 0.3) {
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, Math.max(0.1, p.r + glow * 12), 0, Math.PI * 2);
-          ctx.strokeStyle = `rgba(${colorStr},${glow * 0.15})`;
-          ctx.lineWidth = 1;
-          ctx.stroke();
-        }
-
-        const jEnd = Math.min(i + 30, connectionMaxCheck);
+        const jEnd = Math.min(i + LINKS, particles.length);
         for (let j = i + 1; j < jEnd; j++) {
-          if (j >= particles.length) break;
           const p2 = particles[j];
           const d = Math.sqrt((p.x - p2.x) ** 2 + (p.y - p2.y) ** 2);
           const maxDist = 130 + glow * 80;
           if (d < maxDist) {
-            const lineAlpha = 0.06 * (1 - d / maxDist) + glow * 0.08;
             const d2 = Math.sqrt((mx - p2.x) ** 2 + (my - p2.y) ** 2);
+            const lineAlpha = (0.06 * (1 - d / maxDist) + glow * 0.08) * near * Math.min(1, Math.max(0, (d2 - 45) / 75));
             const nearMouse = (dist < 200 || d2 < 200);
             ctx.beginPath();
             ctx.moveTo(p.x, p.y);
@@ -520,24 +491,28 @@ const InteractiveBackground = () => {
       }}
     />
   );
-};
+});
 
-// Mounts its children (a WebGL scene) only once the page has settled and the
-// spot is within about a screen of the viewport, then keeps them mounted. This
-// keeps four 3D scenes from all starting at once on load or after a switch.
+// Mounts its child (a WebGL scene) only once the page has settled and the spot
+// is within about a screen of the viewport, then keeps it mounted but paused
+// whenever it is out of view, so at most the scene being looked at is running.
 const NearViewport = ({ children }) => {
   const ref = useRef(null);
   const settled = useSettled();
   const [near, setNear] = useState(false);
+  const inView = useOnScreen(ref);
   useEffect(() => {
-    if (near || !ref.current) return undefined;
-    const io = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting) { setNear(true); io.disconnect(); }
+    const mount = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) { setNear(true); mount.disconnect(); }
     }, { rootMargin: "600px 0px" });
-    io.observe(ref.current);
-    return () => io.disconnect();
-  }, [near]);
-  return <div ref={ref} style={{ width: "100%", height: "100%" }}>{settled && near ? children : null}</div>;
+    mount.observe(ref.current);
+    return () => mount.disconnect();
+  }, []);
+  return (
+    <div ref={ref} style={{ width: "100%", height: "100%" }}>
+      {settled && near ? cloneElement(children, { paused: !inView }) : null}
+    </div>
+  );
 };
 
 const FadeInSection = ({ children, delay = 0 }) => {
@@ -573,17 +548,20 @@ const GlitchText = ({ text }) => {
   const [glitch, setGlitch] = useState(false);
   const { motionOK } = useTheme();
 
+  const ref = useRef(null);
+  const onScreen = useOnScreen(ref);
+
   useEffect(() => {
-    if (!motionOK) return;
+    if (!motionOK || !onScreen) return;
     const interval = setInterval(() => {
       setGlitch(true);
       setTimeout(() => setGlitch(false), 200);
     }, 4000);
     return () => clearInterval(interval);
-  }, [motionOK]);
+  }, [motionOK, onScreen]);
 
   return (
-    <span style={{ position: "relative", display: "inline-block" }}>
+    <span ref={ref} style={{ position: "relative", display: "inline-block" }}>
       <span style={{ position: "relative", zIndex: 2 }}>{text}</span>
       {glitch && (
         <>
@@ -609,8 +587,11 @@ const TypeWriter = ({ texts, speed = 80 }) => {
   const [deleting, setDeleting] = useState(false);
   const { motionOK } = useTheme();
 
+  const ref = useRef(null);
+  const onScreen = useOnScreen(ref);
+
   useEffect(() => {
-    if (!motionOK) return;
+    if (!motionOK || !onScreen) return;
     const current = texts[textIndex];
     const timeout = setTimeout(() => {
       if (!deleting) {
@@ -629,7 +610,7 @@ const TypeWriter = ({ texts, speed = 80 }) => {
       }
     }, deleting ? speed / 2 : speed);
     return () => clearTimeout(timeout);
-  }, [charIndex, deleting, textIndex, texts, speed, motionOK]);
+  }, [charIndex, deleting, textIndex, texts, speed, motionOK, onScreen]);
 
   if (!motionOK) {
     return (
@@ -641,7 +622,7 @@ const TypeWriter = ({ texts, speed = 80 }) => {
   }
 
   return (
-    <span>
+    <span ref={ref}>
       {texts[textIndex].substring(0, charIndex)}
       <span style={{
         borderRight: "2px solid #00ffc8",
@@ -652,7 +633,7 @@ const TypeWriter = ({ texts, speed = 80 }) => {
   );
 };
 
-const SkillOrb = ({ name, color, isMobile }) => {
+const SkillOrb = memo(({ name, color, isMobile }) => {
   const [hovered, setHovered] = useState(false);
   const { mode } = useTheme();
   const t = themes[mode];
@@ -752,7 +733,7 @@ const SkillOrb = ({ name, color, isMobile }) => {
       }}>{name}</span>
     </div>
   );
-};
+});
 
 const StatCard = ({ value, suffix, label, isMobile }) => {
   const { mode, motionOK } = useTheme();
@@ -1126,6 +1107,9 @@ const Signature = () => {
     if (measured.length === SIGNATURE_STROKES.length) setLengths(measured);
   }, []);
 
+  const svgRef = useRef(null);
+  const onScreen = useSignatureRest(svgRef, pathRefs);
+
   const animated = motionOK && lengths !== null;
   const width = isMobile ? 300 : 460;
 
@@ -1156,6 +1140,7 @@ const Signature = () => {
   return (
     <div
       role="img"
+      data-resting={onScreen ? undefined : ""}
       aria-label="Nishant Chaudhary, handwritten signature"
       style={{
         display: "flex", justifyContent: "center",
@@ -1169,6 +1154,7 @@ const Signature = () => {
       }}
     >
       <svg
+        ref={svgRef}
         viewBox="20 12 672 144"
         width={width}
         height={Math.round(width * (144 / 672))}
@@ -1532,7 +1518,7 @@ const CommandPalette = ({ open, onClose, actions }) => {
           />
           <Kbd onClick={onClose} title="Close command palette">esc</Kbd>
         </div>
-        <div ref={listRef} style={{ maxHeight: "320px", overflowY: "auto", padding: "8px" }}>
+        <div ref={listRef} style={{ maxHeight: "320px", overflowY: "auto", overscrollBehavior: "contain", padding: "8px" }}>
           {filtered.length === 0 && (
             <div style={{
               fontFamily: "'JetBrains Mono', monospace",
@@ -1984,7 +1970,7 @@ const Terminal = ({ open, onClose, scrollTo, toggleTheme, toggleMotion }) => {
 export default function ClassicSite({ onSwitchSite, showMotionHint, onMotionHintDone }) {
   const [mode, setMode] = useState("dark");
   const [activeSection, setActiveSection] = useState("hero");
-  const [scrollY, setScrollY] = useState(0);
+  const progressRef = useRef(null);
   const [loaded, setLoaded] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -1995,7 +1981,7 @@ export default function ClassicSite({ onSwitchSite, showMotionHint, onMotionHint
   // During a switch from the other site, the 3D scenes and the particle
   // background mount only after the reveal has finished.
   const settled = useSettled();
-  const { isMobile, isTablet, isDesktop, width } = useResponsive();
+  const { isMobile, isTablet, isDesktop, compactNav, width } = useResponsive();
 
   const toggle = useCallback(() => setMode(m => m === "dark" ? "light" : "dark"), []);
   const toggleMotion = useCallback((e) => {
@@ -2036,18 +2022,30 @@ export default function ClassicSite({ onSwitchSite, showMotionHint, onMotionHint
   useEffect(() => {
     const cancelIntro = whenSettled(() => setTimeout(() => setLoaded(true), 150));
 
-    const onScroll = () => {
-      setScrollY(window.scrollY);
-      const sectionEls = sections.map(s => document.getElementById(s));
-      const current = sectionEls.reduce((acc, el) => {
-        if (el && el.getBoundingClientRect().top < window.innerHeight / 2) return el.id;
-        return acc;
-      }, 'hero');
-      setActiveSection(current);
-
+    // Once per frame at most, and without re-rendering unless the section changes.
+    let raf = 0;
+    const update = () => {
+      raf = 0;
+      const room = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+      if (progressRef.current) progressRef.current.style.transform = `scaleX(${Math.min(1, window.scrollY / room)})`;
+      setActiveSection(sections.reduce((acc, id) => {
+        const el = document.getElementById(id);
+        return el && el.getBoundingClientRect().top < window.innerHeight / 2 ? id : acc;
+      }, 'hero'));
     };
-    window.addEventListener("scroll", onScroll);
-    return () => { cancelIntro(); window.removeEventListener("scroll", onScroll); };
+    const onScroll = () => { if (!raf) raf = requestAnimationFrame(update); };
+    window.addEventListener("scroll", onScroll, { passive: true });
+
+    // Looping animations rest in the sections that are out of view.
+    const io = new IntersectionObserver((entries) => entries.forEach((e) => {
+      e.target.toggleAttribute("data-resting", !e.isIntersecting);
+    }), { rootMargin: "100px 0px" });
+    sections.forEach((id) => { const el = document.getElementById(id); if (el) io.observe(el); });
+
+    return () => {
+      cancelIntro(); cancelAnimationFrame(raf); io.disconnect();
+      window.removeEventListener("scroll", onScroll);
+    };
   }, []);
 
   const scrollTo = (id) => {
@@ -2172,7 +2170,8 @@ export default function ClassicSite({ onSwitchSite, showMotionHint, onMotionHint
           @keyframes blink { 50% { border-color: transparent; } }
           @keyframes float { 0%, 100% { transform: translateY(0px); } 50% { transform: translateY(-12px); } }
           @keyframes pulse { 0%, 100% { opacity: 0.4; } 50% { opacity: 1; } }
-          @keyframes gridShift { 0% { background-position: 0 0; } 100% { background-position: 60px 60px; } }
+          @keyframes gridShift { to { transform: translate(var(--grid), var(--grid)); } }
+          [data-resting] * { animation-play-state: paused !important; }
           @keyframes rocketPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.1); } }
           @keyframes slideIn { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: translateY(0); } }
           @keyframes logoDraw {
@@ -2187,10 +2186,7 @@ export default function ClassicSite({ onSwitchSite, showMotionHint, onMotionHint
             0%, ${(SIG_HOLD_END * 100).toFixed(1)}% { opacity: 1; }
             100% { opacity: 0; }
           }
-          @keyframes ctrlKBreathe {
-            0%, 100% { box-shadow: 0 0 0 0 ${t.accent}00; border-color: ${t.border}; color: ${t.textSecondary}; }
-            50% { box-shadow: 0 0 14px 1px ${t.accent}38; border-color: ${t.accent}70; color: ${t.accent}; }
-          }
+          @keyframes ctrlKBreathe { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }
           ::selection { background: ${t.selection}; color: ${t.text}; }
           * { scrollbar-width: thin; scrollbar-color: ${t.accent}50 ${t.bg}; box-sizing: border-box; }
           *::-webkit-scrollbar { width: 8px; }
@@ -2257,9 +2253,9 @@ export default function ClassicSite({ onSwitchSite, showMotionHint, onMotionHint
             ))}
           </nav>
         )}
-        <div style={{
+        <div ref={progressRef} style={{
           position: "fixed", top: 0, left: 0, height: "2px",
-          width: `${Math.min(100, (scrollY / Math.max(1, (typeof document !== "undefined" ? document.documentElement.scrollHeight : 1) - (typeof window !== "undefined" ? window.innerHeight : 0))) * 100)}%`,
+          width: "100%", transform: "scaleX(0)", transformOrigin: "0 50%",
           background: `linear-gradient(90deg, ${t.accent}, ${t.accent2})`,
           boxShadow: `0 0 10px ${t.accent}80`,
           zIndex: 200,
@@ -2271,33 +2267,27 @@ export default function ClassicSite({ onSwitchSite, showMotionHint, onMotionHint
           left: 0,
           right: 0,
           zIndex: 150,
-          padding: isMobile ? '16px 20px' : isTablet ? '20px 32px 20px 48px' : '20px 48px',
+          padding: isMobile ? '10px 20px' : compactNav ? '10px 32px' : isTablet ? '0 32px 0 40px' : '0 48px',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
           background: t.navBg,
           backdropFilter: 'blur(20px)',
-          borderBottom: '1px solid ' + t.border,
           transition: 'all 0.4s',
         }}
         >
           <LogoMark onActivate={() => scrollTo("hero")} />
-          {!isMobile && (
-            <div style={{ display: "flex", gap: isTablet ? "20px" : "32px", alignItems: "center" }}>
-              {navItems.map(s => (
-                <button
-                  key={s}
-                  onClick={() => scrollTo(s.toLowerCase())}
-                  style={{
-                    fontFamily: "'JetBrains Mono', monospace",
-                    fontSize: "12px", letterSpacing: "1.5px", textTransform: "uppercase",
-                    color: t.textHeader, cursor: "pointer", transition: "color 0.3s",
-                    background: "none", border: "none", padding: 0,
-                  }}
-                  onMouseEnter={e => e.target.style.color = t.accent}
-                  onMouseLeave={e => e.target.style.color = t.textHeader}
-                >{s}</button>
-              ))}
+          {!compactNav && (
+            <GlassNav
+              items={navItems}
+              active={activeSection}
+              onSelect={scrollTo}
+              resumeUrl={RESUME_URL}
+              t={t}
+              mode={mode}
+              compact={isTablet || width < 1100}
+              font="'Space Grotesk', sans-serif"
+            >
               <button
                 onClick={() => setPaletteOpen(true)}
                 aria-label="Open command palette"
@@ -2312,11 +2302,10 @@ export default function ClassicSite({ onSwitchSite, showMotionHint, onMotionHint
                   cursor: "pointer",
                   transition: "all 0.3s",
                   display: "inline-flex", alignItems: "center", gap: "6px",
-                  // Draws a slow, low-key eye toward the palette shortcut.
-                  animation: motionOK ? "ctrlKBreathe 3.6s ease-in-out infinite" : "none",
+                  position: "relative",
                 }}
                 onMouseEnter={e => {
-                  e.currentTarget.style.animation = "none";
+                  e.currentTarget.lastElementChild.style.animation = "none";
                   e.currentTarget.style.color = t.accent;
                   e.currentTarget.style.borderColor = `${t.accent}60`;
                   e.currentTarget.style.boxShadow = `0 0 14px 1px ${t.accent}38`;
@@ -2325,16 +2314,31 @@ export default function ClassicSite({ onSwitchSite, showMotionHint, onMotionHint
                   e.currentTarget.style.color = t.textSecondary;
                   e.currentTarget.style.borderColor = t.border;
                   e.currentTarget.style.boxShadow = "none";
-                  e.currentTarget.style.animation = motionOK ? "ctrlKBreathe 3.6s ease-in-out infinite" : "none";
+                  e.currentTarget.lastElementChild.style.animation = motionOK ? "ctrlKBreathe 3.6s ease-in-out infinite" : "none";
                 }}
-              >CTRL K</button>
+              >CTRL K
+                {/* Draws a slow, low-key eye toward the palette shortcut: the lit
+                    button, fading in and out over the plain one. */}
+                <span aria-hidden="true" style={{
+                  position: "absolute", inset: "-1px", padding: "5px 10px", borderRadius: "6px",
+                  display: "inline-flex", alignItems: "center", pointerEvents: "none",
+                  color: t.accent, border: `1px solid ${t.accent}70`, boxShadow: `0 0 14px 1px ${t.accent}38`,
+                  opacity: 0, animation: motionOK ? "ctrlKBreathe 3.6s ease-in-out infinite" : "none",
+                }}>CTRL K</span>
+              </button>
+            </GlassNav>
+          )}
+          {compactNav && (
+            <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+              <a href={RESUME_URL} target="_blank" rel="noopener noreferrer" aria-label="Resume, opens in a new tab" style={{
+                fontFamily: "'Space Grotesk', sans-serif", fontSize: "15px", fontWeight: 500,
+                color: t.text, textDecoration: "none", padding: "10px 8px",
+              }}>Resume</a>
+              <MobileMenuButton open={mobileMenuOpen} onClick={() => setMobileMenuOpen(!mobileMenuOpen)} />
             </div>
           )}
-          {isMobile && (
-            <MobileMenuButton open={mobileMenuOpen} onClick={() => setMobileMenuOpen(!mobileMenuOpen)} />
-          )}
         </header>
-        {isMobile && mobileMenuOpen && (
+        {compactNav && mobileMenuOpen && (
           <div style={{
             position: "fixed", inset: 0, zIndex: 140,
             background: mode === "dark" ? "rgba(9,9,11,0.95)" : "rgba(245,245,240,0.95)",
@@ -2346,11 +2350,12 @@ export default function ClassicSite({ onSwitchSite, showMotionHint, onMotionHint
             {navItems.map((s, i) => (
               <button
                 key={s}
+                aria-current={activeSection === s.toLowerCase() ? "true" : undefined}
                 onClick={() => scrollTo(s.toLowerCase())}
                 style={{
                   fontFamily: "'Syne', sans-serif",
                   fontSize: "28px", fontWeight: 600,
-                  color: t.text, cursor: "pointer",
+                  color: activeSection === s.toLowerCase() ? t.accent : t.text, cursor: "pointer",
                   transition: "color 0.3s",
                   background: "none", border: "none", padding: 0,
                   opacity: motionOK ? 0 : 1,
@@ -2366,13 +2371,18 @@ export default function ClassicSite({ onSwitchSite, showMotionHint, onMotionHint
           justifyContent: "center", position: "relative", padding: `0 ${sectionPx}`,
         }}>
           <div style={{
-            position: "absolute", inset: 0,
-            backgroundImage: `linear-gradient(${t.accent}08 1px, transparent 1px), linear-gradient(90deg, ${t.accent}08 1px, transparent 1px)`,
-            backgroundSize: isMobile ? "40px 40px" : "60px 60px",
-            animation: motionOK ? "gridShift 20s linear infinite" : "none",
+            position: "absolute", inset: 0, overflow: "hidden",
             maskImage: "radial-gradient(ellipse at center, black 30%, transparent 70%)",
             WebkitMaskImage: "radial-gradient(ellipse at center, black 30%, transparent 70%)",
-          }} />
+          }}>
+            <div style={{
+              "--grid": isMobile ? "40px" : "60px",
+              position: "absolute", inset: "calc(-1 * var(--grid)) 0 0 calc(-1 * var(--grid))",
+              backgroundImage: `linear-gradient(${t.accent}08 1px, transparent 1px), linear-gradient(90deg, ${t.accent}08 1px, transparent 1px)`,
+              backgroundSize: "var(--grid) var(--grid)",
+              animation: motionOK ? "gridShift 20s linear infinite" : "none",
+            }} />
+          </div>
 
           <div style={{ textAlign: "center", maxWidth: "900px", position: "relative", zIndex: 2 }}>
             <div style={{

@@ -48,6 +48,8 @@ import resumePdf from "../assets/resume.pdf";
 import { whenSettled } from "./settle";
 import SiteSwitchButton from "./SiteSwitchButton";
 import SwitchHint from "./SwitchHint";
+import GlassNav from "./GlassNav";
+import { useSignatureRest } from "./rest";
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
 // Imported so the bundler emits it as static/media/resume.<contenthash>.pdf.
@@ -709,6 +711,7 @@ const Signature = () => {
   const animated = motionOK && lengths !== null;
   const width = isMobile ? 280 : 520;
   const svgRef = useRef(null);
+  const onScreen = useSignatureRest(svgRef, pathRefs);
 
   // The pen tip (SVG time) and the ink (CSS animations) run on separate clocks
   // that start at different moments. Once the ink has started, move the pen's
@@ -756,6 +759,7 @@ const Signature = () => {
   return (
     <div
       role="img"
+      data-resting={onScreen ? undefined : ""}
       aria-label="Nishant Chaudhary, handwritten signature"
       style={{
         // Sits in the hero, under the links. The viewBox starts a little left
@@ -1127,7 +1131,7 @@ const CommandPalette = ({ open, onClose, actions }) => {
           />
           <Kbd onClick={onClose} title="Close command palette">esc</Kbd>
         </div>
-        <div ref={listRef} id="palette-list" role="listbox" aria-label="Commands" style={{ maxHeight: "320px", overflowY: "auto", padding: "8px" }}>
+        <div ref={listRef} id="palette-list" role="listbox" aria-label="Commands" data-lenis-prevent style={{ maxHeight: "320px", overflowY: "auto", overscrollBehavior: "contain", padding: "8px" }}>
           {filtered.length === 0 && (
             <div style={{
               fontFamily: "'JetBrains Mono', monospace",
@@ -1600,7 +1604,7 @@ const MotionHint = ({ onDone }) => {
 export default function NewSite({ onSwitchSite, showMotionHint, onMotionHintDone }) {
   const [mode, setMode] = useState("dark");
   const [activeSection, setActiveSection] = useState("hero");
-  const [scrollY, setScrollY] = useState(0);
+  const progressRef = useRef(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [terminalOpen, setTerminalOpen] = useState(false);
@@ -1796,18 +1800,20 @@ export default function NewSite({ onSwitchSite, showMotionHint, onMotionHintDone
 
   useEffect(() => {
 
-    const onScroll = () => {
-      setScrollY(window.scrollY);
-      const sectionEls = sections.map(s => document.getElementById(s));
-      const current = sectionEls.reduce((acc, el) => {
-        if (el && el.getBoundingClientRect().top < window.innerHeight / 2) return el.id;
-        return acc;
-      }, 'hero');
-      setActiveSection(current);
-
+    // Once per frame at most, and without re-rendering unless the section changes.
+    let raf = 0;
+    const update = () => {
+      raf = 0;
+      const room = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+      if (progressRef.current) progressRef.current.style.transform = `scaleX(${Math.min(1, window.scrollY / room)})`;
+      setActiveSection(sections.reduce((acc, id) => {
+        const el = document.getElementById(id);
+        return el && el.getBoundingClientRect().top < window.innerHeight / 2 ? id : acc;
+      }, 'hero'));
     };
-    window.addEventListener("scroll", onScroll);
-    return () => window.removeEventListener("scroll", onScroll);
+    const onScroll = () => { if (!raf) raf = requestAnimationFrame(update); };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => { cancelAnimationFrame(raf); window.removeEventListener("scroll", onScroll); };
   }, []);
 
   const scrollTo = (id) => {
@@ -1974,6 +1980,7 @@ export default function NewSite({ onSwitchSite, showMotionHint, onMotionHintDone
             0%, 70% { opacity: 0; }
             100%    { opacity: 1; }
           }
+          [data-resting] * { animation-play-state: paused !important; }
           @keyframes sigFade {
             0%, ${(SIG_HOLD_END * 100).toFixed(1)}% { opacity: 1; }
             100% { opacity: 0; }
@@ -2050,9 +2057,9 @@ export default function NewSite({ onSwitchSite, showMotionHint, onMotionHintDone
             ))}
           </nav>
         )}
-        <div style={{
+        <div ref={progressRef} style={{
           position: "fixed", top: 0, left: 0, height: "2px",
-          width: `${Math.min(100, (scrollY / Math.max(1, (typeof document !== "undefined" ? document.documentElement.scrollHeight : 1) - (typeof window !== "undefined" ? window.innerHeight : 0))) * 100)}%`,
+          width: "100%", transform: "scaleX(0)", transformOrigin: "0 50%",
           background: t.accent,
           opacity: 0.7,
           zIndex: 200,
@@ -2064,35 +2071,27 @@ export default function NewSite({ onSwitchSite, showMotionHint, onMotionHintDone
           left: 0,
           right: 0,
           zIndex: 150,
-          padding: isMobile ? '16px 20px' : isTablet ? '20px 32px 20px 48px' : '20px 48px',
+          padding: isMobile ? '10px 20px' : compactNav ? '10px 32px' : isTablet ? '0 32px 0 40px' : '0 48px',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
           background: t.navBg,
           backdropFilter: 'blur(20px)',
-          borderBottom: '1px solid ' + t.border,
-          transition: 'background-color 0.4s, border-color 0.4s',
+          transition: 'background-color 0.4s',
         }}
         >
           <LogoMark onActivate={() => scrollTo("hero")} />
           {!compactNav && (
-            <div style={{ display: "flex", gap: isTablet ? "20px" : "32px", alignItems: "center" }}>
-              {navItems.map(s => (
-                <a
-                  key={s}
-                  href={`#${s.toLowerCase()}`}
-                  onClick={(e) => { e.preventDefault(); scrollTo(s.toLowerCase()); }}
-                  style={{
-                    fontFamily: "'IBM Plex Sans', sans-serif",
-                    fontSize: "14px", letterSpacing: "0",
-                    color: t.textSecondary, cursor: "pointer", transition: "color 0.2s",
-                    background: "none", border: "none", padding: 0,
-                    textDecoration: "none",
-                  }}
-                  onMouseEnter={e => e.target.style.color = t.text}
-                  onMouseLeave={e => e.target.style.color = t.textSecondary}
-                >{s}</a>
-              ))}
+            <GlassNav
+              items={navItems}
+              active={activeSection}
+              onSelect={scrollTo}
+              resumeUrl={RESUME_URL}
+              t={t}
+              mode={mode}
+              compact={isTablet || width < 1100}
+              font="'IBM Plex Sans', sans-serif"
+            >
               <button
                 onClick={() => setPaletteOpen(true)}
                 aria-label="Open command palette"
@@ -2117,10 +2116,16 @@ export default function NewSite({ onSwitchSite, showMotionHint, onMotionHintDone
                   e.currentTarget.style.borderColor = t.border;
                 }}
               >CTRL K</button>
-            </div>
+            </GlassNav>
           )}
           {compactNav && (
-            <MobileMenuButton open={mobileMenuOpen} onClick={() => setMobileMenuOpen(!mobileMenuOpen)} />
+            <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+              <a href={RESUME_URL} target="_blank" rel="noopener noreferrer" aria-label="Resume, opens in a new tab" style={{
+                fontFamily: "'IBM Plex Sans', sans-serif", fontSize: "15px", fontWeight: 500,
+                color: t.text, textDecoration: "none", padding: "10px 8px",
+              }}>Resume</a>
+              <MobileMenuButton open={mobileMenuOpen} onClick={() => setMobileMenuOpen(!mobileMenuOpen)} />
+            </div>
           )}
         </header>
         {compactNav && mobileMenuOpen && (
@@ -2135,12 +2140,13 @@ export default function NewSite({ onSwitchSite, showMotionHint, onMotionHintDone
             {navItems.map((s, i) => (
               <a
                 key={s}
+                aria-current={activeSection === s.toLowerCase() ? "true" : undefined}
                 href={`#${s.toLowerCase()}`}
                 onClick={(e) => { e.preventDefault(); scrollTo(s.toLowerCase()); }}
                 style={{
                   fontFamily: "'Syne', sans-serif",
                   fontSize: "28px", fontWeight: 600,
-                  color: t.text, cursor: "pointer",
+                  color: activeSection === s.toLowerCase() ? t.accent : t.text, cursor: "pointer",
                   transition: "color 0.2s",
                   background: "none", border: "none", padding: 0,
                   opacity: motionOK ? 0 : 1,

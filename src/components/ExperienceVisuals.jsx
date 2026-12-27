@@ -1,4 +1,4 @@
-import React, { useRef, useMemo } from "react";
+import React, { memo, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 
@@ -832,49 +832,66 @@ const canvasStyle = {
   pointerEvents: "auto",
 };
 
-export const LaptopVisual = () => (
-  <div style={canvasStyle}>
-    <Canvas camera={{ position: [0, 0.5, 3], fov: 42 }} gl={{ alpha: true, antialias: true }} style={{ background: "transparent" }}>
-      <ambientLight intensity={0.25} />
-      <directionalLight position={[3, 4, 2]} intensity={0.7} />
-      <pointLight position={[-2, 2, 3]} intensity={0.4} color="#00ffc8" />
-      <pointLight position={[2, -1, 2]} intensity={0.3} color="#7850ff" />
-      <HoloWorkstation />
-    </Canvas>
-  </div>
-);
+// The first frame of a scene waits until the graphics card has prepared it in the
+// background, so scrolling doesn't stop for it. While paused (scrolled out of view)
+// a scene keeps its last frame and stops drawing.
+const Scene = ({ paused, camera, children }) => {
+  const [ready, setReady] = useState(false);
+  return (
+    <div style={canvasStyle}>
+      <Canvas
+        frameloop={!ready ? "never" : paused ? "demand" : "always"}
+        camera={camera}
+        gl={{ alpha: true, antialias: true }}
+        style={{ background: "transparent" }}
+        onCreated={({ gl, scene, camera: view }) => {
+          // Checking for shader errors makes the page wait for the graphics card.
+          gl.debug.checkShaderErrors = process.env.NODE_ENV !== "production";
+          const done = () => setReady(true);
+          gl.compileAsync(scene, view).then(done, done);
+        }}
+      >
+        {children}
+      </Canvas>
+    </div>
+  );
+};
 
-export const InternVisual3D = () => (
-  <div style={canvasStyle}>
-    <Canvas camera={{ position: [0, 0.3, 3.5], fov: 42 }} gl={{ alpha: true, antialias: true }} style={{ background: "transparent" }}>
-      <ambientLight intensity={0.15} />
-      <pointLight position={[-2, 2, 3]} intensity={0.6} color="#00ffc8" />
-      <pointLight position={[2, -1, 2]} intensity={0.4} color="#7850ff" />
-      <CrystallineTesseract />
-    </Canvas>
-  </div>
-);
+export const LaptopVisual = memo(({ paused }) => (
+  <Scene paused={paused} camera={{ position: [0, 0.5, 3], fov: 42 }}>
+    <ambientLight intensity={0.25} />
+    <directionalLight position={[3, 4, 2]} intensity={0.7} />
+    <pointLight position={[-2, 2, 3]} intensity={0.4} color="#00ffc8" />
+    <pointLight position={[2, -1, 2]} intensity={0.3} color="#7850ff" />
+    <HoloWorkstation />
+  </Scene>
+));
 
-export const RobotVisual = () => (
-  <div style={canvasStyle}>
-    <Canvas camera={{ position: [0, 0.15, 2.8], fov: 42 }} gl={{ alpha: true, antialias: true }} style={{ background: "transparent" }}>
-      <ambientLight intensity={0.15} />
-      <pointLight position={[-2, 2, 3]} intensity={0.6} color="#00ffc8" />
-      <pointLight position={[2, -1, 2]} intensity={0.4} color="#7850ff" />
-      <pointLight position={[0, 0, 3]} intensity={0.25} color="#00d4ff" />
-      <AIRobotHead />
-    </Canvas>
-  </div>
-);
+export const InternVisual3D = memo(({ paused }) => (
+  <Scene paused={paused} camera={{ position: [0, 0.3, 3.5], fov: 42 }}>
+    <ambientLight intensity={0.15} />
+    <pointLight position={[-2, 2, 3]} intensity={0.6} color="#00ffc8" />
+    <pointLight position={[2, -1, 2]} intensity={0.4} color="#7850ff" />
+    <CrystallineTesseract />
+  </Scene>
+));
 
-export const FaceVisual = () => (
-  <div style={canvasStyle}>
-    <Canvas camera={{ position: [0, 0.1, 2.4], fov: 42 }} gl={{ alpha: true, antialias: true }} style={{ background: "transparent" }}>
-      <ambientLight intensity={0.1} />
-      <pointLight position={[-2, 1.5, 3]} intensity={0.6} color="#00ffc8" />
-      <pointLight position={[2, -0.5, 2]} intensity={0.4} color="#7850ff" />
-      <pointLight position={[0, 0, 3]} intensity={0.2} color="#00d4ff" />
-      <AnatomicalSkull />
-    </Canvas>
-  </div>
-);
+export const RobotVisual = memo(({ paused }) => (
+  <Scene paused={paused} camera={{ position: [0, 0.15, 2.8], fov: 42 }}>
+    <ambientLight intensity={0.15} />
+    <pointLight position={[-2, 2, 3]} intensity={0.6} color="#00ffc8" />
+    <pointLight position={[2, -1, 2]} intensity={0.4} color="#7850ff" />
+    <pointLight position={[0, 0, 3]} intensity={0.25} color="#00d4ff" />
+    <AIRobotHead />
+  </Scene>
+));
+
+export const FaceVisual = memo(({ paused }) => (
+  <Scene paused={paused} camera={{ position: [0, 0.1, 2.4], fov: 42 }}>
+    <ambientLight intensity={0.1} />
+    <pointLight position={[-2, 1.5, 3]} intensity={0.6} color="#00ffc8" />
+    <pointLight position={[2, -0.5, 2]} intensity={0.4} color="#7850ff" />
+    <pointLight position={[0, 0, 3]} intensity={0.2} color="#00d4ff" />
+    <AnatomicalSkull />
+  </Scene>
+));
